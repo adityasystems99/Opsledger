@@ -1,0 +1,42 @@
+# Local development only. All ports bind to localhost.
+name: opsledger
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: opsledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      POSTGRES_DB: opsledger
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsledger -d opsledger"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: postgresql://opsledger:${POSTGRES_PASSWORD}@db:5432/opsledger
+    ports:
+      - "127.0.0.1:8200:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        API_ORIGIN: http://api:8000
+    ports:
+      - "127.0.0.1:3200:3000"
+    depends_on:
+      - api
+
+volumes:
+  db-data:
