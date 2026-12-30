@@ -32,4 +32,4 @@ coverage/
 *.log
 
 # evaluation reports are generated output
-evals/reports/
+**/evals/reports/
