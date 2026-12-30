@@ -9,6 +9,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+# Needed only by the operator commands (python -m app.cli), never at application start-up.
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY policies ./policies
 
 RUN useradd --system --no-create-home opsledger
 USER opsledger
