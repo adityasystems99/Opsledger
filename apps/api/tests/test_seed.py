@@ -10,7 +10,7 @@ from alembic import command
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from app.db.models import Order, Shipment, Workspace
+from app.db.models import AuditEvent, Order, Shipment, Workspace
 from app.db.session import make_engine, make_session_factory, session_scope
 from app.policy.corpus import load_corpus
 from app.policy.indexing import index_policies
@@ -254,6 +254,19 @@ def test_reset_rebuilds_an_identical_workspace(db: Session) -> None:
     assert result.created is True
     after = database_fingerprint(db)
     assert after == before, sorted(k for k in before if before[k] != after.get(k))
+
+
+@pytest.mark.integration
+def test_workspace_reset_preserves_audit_events(db: Session) -> None:
+    ws = db.execute(select(Workspace).where(Workspace.slug == TEMPLATE_SLUG)).scalar_one()
+    event_ids = list(db.scalars(select(AuditEvent.id).where(AuditEvent.workspace_id == ws.id)))
+    assert event_ids
+
+    seed_template(db, reset=True)
+
+    retained = db.scalars(select(AuditEvent).where(AuditEvent.id.in_(event_ids))).all()
+    assert len(retained) == len(event_ids)
+    assert all(event.workspace_id is None for event in retained)
 
 
 @pytest.mark.integration

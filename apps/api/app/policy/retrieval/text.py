@@ -70,6 +70,13 @@ STOPWORDS = frozenset(
     ]
 )
 
+SYNONYMS = {
+    "earbud": "electronics",
+}
+PRODUCT_CATEGORIES = {
+    "earbud": "ELECTRONICS",
+}
+
 
 def _fold(word: str) -> str:
     """Conservative plural folding so 'returns' matches 'return'. Not a full stemmer."""
@@ -81,4 +88,13 @@ def _fold(word: str) -> str:
 
 
 def tokenize(text: str) -> list[str]:
-    return [_fold(w) for w in _WORD.findall(text.lower()) if w not in STOPWORDS]
+    return [
+        SYNONYMS.get(_fold(raw), _fold(raw))
+        for raw in _WORD.findall(text.lower())
+        if raw not in STOPWORDS
+    ]
+
+
+def inferred_category(text: str) -> str | None:
+    terms = {_fold(raw) for raw in _WORD.findall(text.lower())}
+    return next((category for term, category in PRODUCT_CATEGORIES.items() if term in terms), None)

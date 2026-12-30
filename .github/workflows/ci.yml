@@ -32,10 +32,22 @@ jobs:
           --health-cmd "pg_isready -U opsledger -d opsledger"
           --health-interval 3s --health-timeout 3s --health-retries 20
     env:
-      DATABASE_URL: postgresql://opsledger@127.0.0.1:5432/opsledger
+      DATABASE_URL: postgresql://opsledger_app@127.0.0.1:5432/opsledger
+      MIGRATION_DATABASE_URL: postgresql://opsledger_migrator@127.0.0.1:5432/opsledger
+      TEST_DATABASE_ADMIN_URL: postgresql://opsledger@127.0.0.1:5432/opsledger
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
+      - name: Create database roles
+        run: |
+          psql "$TEST_DATABASE_ADMIN_URL" --set=ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE opsledger_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+          CREATE ROLE opsledger_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+          ALTER DATABASE opsledger OWNER TO opsledger_migrator;
+          ALTER SCHEMA public OWNER TO opsledger_migrator;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT CONNECT ON DATABASE opsledger TO opsledger_migrator, opsledger_app;
+          SQL
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .

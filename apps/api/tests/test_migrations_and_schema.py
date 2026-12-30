@@ -13,7 +13,7 @@ from app.db.base import Base
 from app.db.models.policy import EMBEDDING_DIMENSIONS
 from app.db.session import make_engine
 from app.security.taint import UNTRUSTED_COLUMNS
-from tests.conftest import alembic_config, scalar
+from tests.conftest import alembic_config, rejected, scalar
 
 pytestmark = pytest.mark.integration
 
@@ -218,3 +218,40 @@ def test_no_connections_are_leaked_between_tests(engine: Engine) -> None:
     pool = engine.pool
     assert isinstance(pool, QueuePool)
     assert pool.checkedout() == 0
+
+
+def test_runtime_role_is_not_superuser_or_migration_owner(db: Session) -> None:
+    identity = db.execute(
+        text(
+            "SELECT current_user, r.rolsuper, pg_has_role(current_user, "
+            "'opsledger_migrator', 'MEMBER') FROM pg_roles r WHERE r.rolname = current_user"
+        )
+    ).one()
+    assert tuple(identity) == ("opsledger_app", False, False)
+    owner = scalar(
+        db,
+        "SELECT pg_get_userbyid(c.relowner) FROM pg_class c "
+        "WHERE c.oid = 'public.audit_events'::regclass",
+    )
+    assert owner == "opsledger_migrator"
+
+
+@pytest.mark.parametrize("privilege", ["UPDATE", "DELETE"])
+@pytest.mark.parametrize("table", ["audit_events", "security_events"])
+def test_runtime_role_cannot_mutate_protected_audit_tables(
+    db: Session, table: str, privilege: str
+) -> None:
+    allowed = scalar(
+        db,
+        "SELECT has_table_privilege(current_user, :table_name, :privilege)",
+        table_name=f"public.{table}",
+        privilege=privilege,
+    )
+    assert allowed is False
+    if privilege == "UPDATE":
+        column = "payload" if table == "audit_events" else "details"
+        statement = f"UPDATE {table} SET {column} = {column} WHERE false"
+    else:
+        statement = f"DELETE FROM {table} WHERE false"
+    with rejected(db, "permission denied"):
+        db.execute(text(statement))

@@ -25,7 +25,7 @@ class SecurityEvent(CreatedAtMixin, Base):
 
     id: Mapped[UUIDPk]
     workspace_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+        ForeignKey("workspaces.id", ondelete="RESTRICT"), index=True
     )
     event_type: Mapped[str] = mapped_column(String(40), index=True)
     severity: Mapped[str] = mapped_column(String(8))
@@ -60,7 +60,7 @@ class AuditEvent(CreatedAtMixin, Base):
     sequence: Mapped[int] = mapped_column(BigInteger, Identity(always=True), unique=True)
     # NULL for global events such as policy ingestion.
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+        ForeignKey("workspaces.id", ondelete="SET NULL"), index=True
     )
     event_type: Mapped[str] = mapped_column(String(64), index=True)
     actor_type: Mapped[str] = mapped_column(String(16))

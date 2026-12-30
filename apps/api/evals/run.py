@@ -4,9 +4,9 @@ From apps/api::
 
     uv run --env-file ../../.env python -m evals.run
 
-Needs DATABASE_URL pointing at PostgreSQL with pgvector and a user that may create
-databases. Your data is not touched: everything runs in ``<database>_eval``, which is
-dropped afterwards. ``--record`` additionally stores the results in DATABASE_URL.
+Needs runtime, migration-owner and database-admin URLs for PostgreSQL with pgvector. Your
+data is not touched: everything runs in a uniquely named database that is dropped afterwards.
+``--record`` additionally stores the results in DATABASE_URL.
 
 Exit status is 1 if any check failed or errored. Pending cases do not fail the run.
 """
@@ -19,6 +19,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import make_url
 
 from app.config import Settings
 from app.db.base import utcnow
@@ -43,15 +44,34 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    database_url = Settings().database_url.get_secret_value()  # type: ignore[call-arg]
+    config = Settings()  # type: ignore[call-arg]
+    database_url = config.database_url.get_secret_value()
+    if config.test_database_admin_url is None:
+        raise RuntimeError("TEST_DATABASE_ADMIN_URL must be set to run evaluations")
+    if config.migration_database_url is None:
+        raise RuntimeError("MIGRATION_DATABASE_URL must be set to run evaluations")
     mandatory = load_cases(CASES_DIR / "mandatory.yaml")
     validate_mandatory(mandatory)
     foundation = load_cases(CASES_DIR / "foundation.yaml")
 
     started = utcnow()
-    with scratch_database(database_url, "eval") as eval_url:
+    with scratch_database(
+        database_url,
+        "eval",
+        admin_database_url=config.test_database_admin_url.get_secret_value(),
+        owner_database_url=config.migration_database_url.get_secret_value(),
+    ) as eval_url:
+        database_name = make_url(eval_url).database
+        if database_name is None:
+            raise RuntimeError("evaluation database URL must name a database")
+        migration_url = make_url(config.migration_database_url.get_secret_value()).set(
+            database=database_name
+        )
         cfg = Config(str(API_DIR / "alembic.ini"))
-        cfg.attributes.update(database_url=eval_url, configure_logger=False)
+        cfg.attributes.update(
+            database_url=migration_url.render_as_string(hide_password=False),
+            configure_logger=False,
+        )
         command.upgrade(cfg, "head")
         engine = make_engine(eval_url)
         try:

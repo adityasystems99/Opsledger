@@ -8,10 +8,13 @@ services:
       POSTGRES_USER: opsledger
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
       POSTGRES_DB: opsledger
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?Set MIGRATION_DB_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./apps/api/docker/init-db-roles.sh:/docker-entrypoint-initdb.d/10-create-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U opsledger -d opsledger"]
       interval: 3s
@@ -21,7 +24,7 @@ services:
   api:
     build: ./apps/api
     environment:
-      DATABASE_URL: postgresql://opsledger:${POSTGRES_PASSWORD}@db:5432/opsledger
+      DATABASE_URL: postgresql://opsledger_app:${APP_DB_PASSWORD}@db:5432/opsledger
     ports:
       - "127.0.0.1:8200:8000"
     depends_on:

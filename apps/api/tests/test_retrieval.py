@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.policy.corpus import load_corpus
 from app.policy.indexing import PolicyIndexError, index_policies
 from app.policy.retrieval import PolicyRetriever, RetrievalMethod
 from app.policy.retrieval.bm25 import BM25Index
@@ -28,6 +29,7 @@ from app.policy.retrieval.embeddings import (
 from app.policy.retrieval.fusion import reciprocal_rank_fusion
 from app.policy.retrieval.text import tokenize
 from app.policy.retrieval.types import PolicyEvidence, RetrievalResult
+from app.policy.temporal import CaseScope
 from tests.conftest import API_DIR, scalar
 
 BOTH = (RetrievalMethod.BM25, RetrievalMethod.VECTOR)
@@ -43,6 +45,19 @@ def test_tokenizer_lowercases_drops_stopwords_and_folds_plurals() -> None:
         "address",
         "status",
     ]
+
+
+def test_tokenizer_maps_earbuds_to_electronics() -> None:
+    assert tokenize("Earbud earbuds") == ["electronics", "electronics"]
+
+
+def test_policy_clause_chunking_stops_at_the_next_clause_heading() -> None:
+    documents = load_corpus()
+    clauses = {clause.clause_id: clause for doc in documents for clause in doc.clauses}
+    electronics = clauses["POL-01-2.2"].content
+    assert "Electronics may be returned" in electronics
+    assert "Perishable goods" not in electronics
+    assert clauses["POL-01-2.3"].content.startswith("Perishable goods")
 
 
 def test_bm25_matches_hand_computation() -> None:
@@ -148,6 +163,84 @@ def test_keyword_retrieval_sanity_queries(db: Session, query: str, expected: str
 
 
 @pytest.mark.integration
+def test_earbuds_retrieval_cites_the_electronics_rule(db: Session) -> None:
+    result = PolicyRetriever(db).search(
+        "earbuds return policy",
+        limit=5,
+        methods=(RetrievalMethod.BM25,),
+    )
+    assert result.evidence[0].clause_id == "POL-01-2.2"
+    assert result.evidence[0].citation == "POL-01 §2.2 (v1)"
+    filtered = PolicyRetriever(db).search(
+        "return window",
+        limit=10,
+        scope=CaseScope(category="ELECTRONICS", reason="CHANGE_OF_MIND"),
+        methods=(RetrievalMethod.BM25,),
+    )
+    assert "POL-01-2.4" not in {e.clause_id for e in filtered.evidence}
+
+
+@pytest.mark.integration
+def test_shipping_retrieval_cites_lost_shipment_rule(db: Session) -> None:
+    result = PolicyRetriever(db).search(
+        "lost package with no carrier scan",
+        scope=CaseScope(reason="NOT_RECEIVED"),
+        methods=(RetrievalMethod.BM25,),
+    )
+    evidence = next(e for e in result.evidence if e.clause_id == "POL-02-3.1")
+    assert evidence.citation == "POL-02 §3.1 (v1)"
+
+
+@pytest.mark.integration
+def test_regional_retrieval_filters_to_remote_exception(db: Session) -> None:
+    result = PolicyRetriever(db).search(
+        "remote region late delivery compensation threshold",
+        scope=CaseScope(region="IN-REMOTE", reason="DELAYED_DELIVERY"),
+        methods=(RetrievalMethod.BM25,),
+    )
+    assert result.evidence[0].clause_id == "POL-05-2.1"
+    assert result.evidence[0].citation == "POL-05 §2.1 (v1)"
+
+
+@pytest.mark.integration
+def test_account_tier_retrieval_keeps_electronics_precedence_context(db: Session) -> None:
+    result = PolicyRetriever(db).search(
+        "platinum electronics return window",
+        scope=CaseScope(tier="PLATINUM", category="ELECTRONICS", reason="CHANGE_OF_MIND"),
+        methods=(RetrievalMethod.BM25,),
+    )
+    cited = {e.clause_id: e.citation for e in result.evidence}
+    assert cited["POL-01-2.2"] == "POL-01 §2.2 (v1)"
+    assert cited["POL-06-2.1"] == "POL-06 §2.1 (v1)"
+
+
+@pytest.mark.integration
+def test_dated_addendum_retrieval_uses_active_version(db: Session) -> None:
+    retriever = PolicyRetriever(db)
+    scope = CaseScope(reason="CHANGE_OF_MIND")
+    festive = retriever.search(
+        "standard return window",
+        in_force_on=date(2026, 11, 1),
+        scope=scope,
+        limit=10,
+        methods=(RetrievalMethod.BM25,),
+    )
+    addendum = retriever.search(
+        "standard return window",
+        in_force_on=date(2026, 12, 5),
+        scope=scope,
+        limit=10,
+        methods=(RetrievalMethod.BM25,),
+    )
+    festive_by_id = {e.clause_id: e for e in festive.evidence}
+    addendum_by_id = {e.clause_id: e for e in addendum.evidence}
+    assert festive_by_id["POL-01-F1.1"].citation == "POL-01 §F1.1 (v2)"
+    assert "POL-01-A1.1" not in festive_by_id
+    assert addendum_by_id["POL-01-A1.1"].citation == "POL-01 §A1.1 (v3)"
+    assert "POL-01-2.1" not in addendum_by_id
+
+
+@pytest.mark.integration
 def test_unanswerable_question_still_returns_ranked_candidates(db: Session) -> None:
     """A score is not proof: the corpus has no price-matching rule, yet words still match."""
     result = PolicyRetriever(db).search("do you price match other shops")
@@ -200,6 +293,21 @@ def test_vector_ranking_orders_by_cosine_similarity(db: Session) -> None:
     sims = [e.method_ranks[0].raw_score for e in result.evidence]
     assert sims == sorted(sims, reverse=True)
     assert all(-1.0001 <= s <= 1.0001 for s in sims)
+
+
+@pytest.mark.integration
+def test_vector_retrieval_applies_product_scope_filters(db: Session) -> None:
+    embedder = HashingEmbedder()
+    index_policies(db, embedder)
+    result = PolicyRetriever(db, embedder=embedder).search(
+        "earbuds return window",
+        limit=10,
+        scope=CaseScope(category="ELECTRONICS", reason="CHANGE_OF_MIND"),
+        methods=(RetrievalMethod.VECTOR,),
+    )
+    ids = {e.clause_id for e in result.evidence}
+    assert "POL-01-2.2" in ids
+    assert "POL-01-2.4" not in ids
 
 
 @pytest.mark.integration

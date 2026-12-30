@@ -15,7 +15,7 @@
 **Consequences**
 
 - Clause embeddings are computed at seed time and stored in PostgreSQL. Computing them at startup would add about a minute to every cold start.
-- Model loading adds about 13 s to a cold start on the free tier, so the model loads in the background and `/healthz` answers first.
+- The measurement shows local model feasibility only. The current Docker API does not load an embedder or expose retrieval; vector search is an optional operator capability, not deployment-ready hybrid retrieval.
 
 **Limits of this result.** Docker's CPU limit only approximates Render's hardware, and no concurrent requests were made. Repeat the check on the real instance.
 

@@ -24,6 +24,7 @@ from app.policy.ingest import ingest_corpus
 from app.policy.retrieval.embeddings import Embedder, EmbeddingUnavailable, FastEmbedEmbedder
 from app.policy.retrieval.service import PolicyRetriever
 from app.policy.retrieval.types import RetrievalMethod
+from app.policy.temporal import CaseScope
 from app.seed.runner import seed_template
 
 ALEMBIC_INI = DEFAULT_POLICY_DIR.parent / "alembic.ini"
@@ -95,12 +96,24 @@ def cmd_setup(args: argparse.Namespace) -> None:
 
 def cmd_search(args: argparse.Namespace) -> None:
     embedder = _embedder(args.embedder)
+    scope_values = (args.region, args.tier, args.category, args.reason)
+    scope = (
+        CaseScope(
+            region=args.region,
+            tier=args.tier,
+            category=args.category,
+            reason=args.reason,
+        )
+        if any(value is not None for value in scope_values)
+        else None
+    )
     with _factory()() as session:
         retriever = PolicyRetriever(session, embedder=embedder)
         result = retriever.search(
             args.query,
             limit=args.limit,
             in_force_on=date.fromisoformat(args.date) if args.date else None,
+            scope=scope,
             methods=(RetrievalMethod.BM25, RetrievalMethod.VECTOR),
         )
     print(f"query: {result.query!r}  methods: {[m.value for m in result.methods_used]}  "
@@ -141,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("--date", help="only clauses in force on this ISO date")
     search.add_argument("--limit", type=int, default=5)
     search.add_argument("--embedder", choices=("none", "fastembed"), default="none")
+    search.add_argument("--region")
+    search.add_argument("--tier")
+    search.add_argument("--category")
+    search.add_argument("--reason")
     search.set_defaults(func=cmd_search)
 
     args = parser.parse_args(argv)

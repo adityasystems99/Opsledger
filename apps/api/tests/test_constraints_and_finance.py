@@ -672,12 +672,34 @@ def test_ledger_entries_cannot_be_updated_or_deleted(db: Session) -> None:
         db.execute(text("DELETE FROM financial_ledger_entries"))
 
 
-def test_truncate_is_blocked_on_append_only_tables(db: Session) -> None:
-    with rejected(db, "append-only"):
-        db.execute(text("TRUNCATE audit_events"))
+def test_truncate_is_blocked_on_append_only_tables(migration_db: Session) -> None:
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("TRUNCATE audit_events"))
 
 
-def test_audit_and_security_events_are_append_only(db: Session) -> None:
+def test_audit_and_security_events_are_append_only(migration_db: Session) -> None:
+    ws = workspace(migration_db)
+    migration_db.add(
+        SecurityEvent(
+            workspace_id=ws.id,
+            event_type="PROMPT_INJECTION_SUSPECTED",
+            severity="HIGH",
+            source_type="orders.customer_notes",
+            source_ref="ORD-1040",
+            detector="test",
+            detected_at=NOW,
+        )
+    )
+    migration_db.flush()
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("UPDATE audit_events SET actor_id = 'someone-else'"))
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("DELETE FROM security_events"))
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("UPDATE security_events SET severity = 'INFO'"))
+
+
+def test_workspace_purge_cannot_cascade_delete_security_events(db: Session) -> None:
     ws = workspace(db)
     db.add(
         SecurityEvent(
@@ -691,12 +713,8 @@ def test_audit_and_security_events_are_append_only(db: Session) -> None:
         )
     )
     db.flush()
-    with rejected(db, "append-only"):
-        db.execute(text("UPDATE audit_events SET actor_id = 'someone-else'"))
-    with rejected(db, "append-only"):
-        db.execute(text("DELETE FROM security_events"))
-    with rejected(db, "append-only"):
-        db.execute(text("UPDATE security_events SET severity = 'INFO'"))
+    with rejected(db, "foreign key constraint"):
+        purge_workspace(db, ws.slug)
 
 
 def test_seeded_reference_data_is_stable_uuid5(db: Session) -> None:

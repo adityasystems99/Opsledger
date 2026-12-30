@@ -158,8 +158,20 @@ message cannot be stored as trusted.
 four policy history tables reject `UPDATE`, and reject `DELETE` and `TRUNCATE` unless the
 transaction sets `opsledger.allow_purge = 'on'` (used to delete a whole workspace).
 
-This prevents accidents, not a hostile database user: the application currently connects as
-a superuser. Phase 4 adds a restricted role and a hash chain over `audit_events`.
+The runtime connection uses the non-superuser `opsledger_app`; Alembic uses the separate
+`opsledger_migrator` owner. The runtime has no `UPDATE` or `DELETE` privileges on
+`audit_events` or `security_events`, in addition to the append-only triggers. The bootstrap
+superuser is used only to initialize PostgreSQL roles and extensions. Future migrations must
+explicitly grant the runtime only the privileges needed by new tables.
+Workspace purges detach `audit_events` from the deleted workspace and are blocked while
+`security_events` still reference it, so a cascade cannot erase those records.
+
+**Limits of this protection.** A database owner or superuser can alter privileges, disable
+triggers, or rewrite records. The runtime can still insert fabricated audit rows, and this
+is not a tamper-evident or cryptographically verifiable log. The database guard protects
+against accidental or direct runtime-role modification; it does not protect against a
+compromised migration owner, host administrator, or database superuser. A hash chain and
+external audit export remain out of scope.
 
 ## Migrations
 
@@ -170,6 +182,8 @@ a superuser. Phase 4 adds a restricted role and a hash chain over `audit_events`
 | 0008 | Indexes for four foreign keys that had none |
 | 0009 | Transaction guard also enforces the request's approved amount |
 | 0010 | Limits cannot be lowered below money already committed |
+| 0011 | Runtime grants; immutable audit/security tables are not updateable or deletable by the app role |
+| 0012 | Workspace purge preserves audit events and blocks deletion while security events exist |
 
 Every revision has a downgrade. Tests apply them to an empty database, compare the result
 with the models, and downgrade to nothing and back.

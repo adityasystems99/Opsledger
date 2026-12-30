@@ -22,7 +22,10 @@ def database_url() -> str:
     injected = config.attributes.get("database_url")
     if injected:
         return str(injected)
-    return Settings().database_url.get_secret_value()  # type: ignore[call-arg]
+    migration_url = Settings().migration_database_url  # type: ignore[call-arg]
+    if migration_url is None:
+        raise RuntimeError("MIGRATION_DATABASE_URL must be set to run database migrations")
+    return migration_url.get_secret_value()
 
 
 def run_migrations_online() -> None:
