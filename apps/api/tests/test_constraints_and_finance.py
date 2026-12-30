@@ -213,7 +213,8 @@ def test_order_total_must_equal_its_parts(db: Session) -> None:
 
 
 def test_negative_money_is_rejected(db: Session) -> None:
-    payment = db.execute(select(PaymentRecord).limit(1)).scalar_one()
+    o = order(db, "ORD-1019")  # no refunds, so only the CHECK constraint is in play
+    payment = db.execute(select(PaymentRecord).where(PaymentRecord.order_id == o.id)).scalar_one()
     with rejected(db, "amount_positive"):
         payment.amount = Decimal("-1.00")
 
@@ -439,6 +440,36 @@ def test_transaction_cannot_exceed_the_request_approved_amount(db: Session) -> N
     db.flush()
     with rejected(db, "exceed the request approved amount"):
         db.add(transaction(request, payment, approval, "100.01"))
+
+
+@pytest.mark.parametrize("limit", ["request", "approval", "payment"])
+def test_a_limit_cannot_be_lowered_below_money_already_committed(db: Session, limit: str) -> None:
+    """Otherwise a provider success could no longer be recorded as SUCCEEDED."""
+    request, payment = make_open_refund(db)
+    approval = approve(db, request, "400.00")
+    in_flight = transaction(request, payment, approval, "300.00", state="SUBMITTED")
+    db.add(in_flight)
+    db.flush()
+
+    with rejected(db, "already committed"):
+        if limit == "request":
+            request.approved_amount = Decimal("299.99")
+        elif limit == "approval":
+            approval.amount = Decimal("299.99")
+        else:
+            payment.amount = Decimal("299.99")
+
+    # Lowering to exactly the committed amount is fine, and the success can still be recorded.
+    request.approved_amount = Decimal("300.00")
+    approval.amount = Decimal("300.00")
+    db.flush()
+    in_flight.state = "SUCCEEDED"
+    in_flight.reconciliation_status = "MATCHED"
+    in_flight.provider_reference = "RFND-SIM-LIMIT"
+    in_flight.completed_at = NOW
+    db.flush()
+    db.refresh(request)
+    assert request.executed_amount == Decimal("300.00")
 
 
 def test_approval_from_another_refund_request_is_rejected(db: Session) -> None:
