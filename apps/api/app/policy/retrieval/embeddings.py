@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Protocol
 
 from app.db.models.policy import EMBEDDING_DIMENSIONS
@@ -44,6 +46,16 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
+def weights_revision(model_dir: object) -> str:
+    """The Hugging Face snapshot hash in a cache path, or ``unknown``."""
+    if model_dir is None:
+        return "unknown"
+    path = Path(str(model_dir))
+    if path.parent.name == "snapshots" and re.fullmatch(r"[0-9a-f]{40}", path.name):
+        return path.name
+    return "unknown"
+
+
 class FastEmbedEmbedder:
     # bge models expect this prefix on queries, not on passages.
     QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
@@ -61,7 +73,9 @@ class FastEmbedEmbedder:
         except Exception as exc:  # pragma: no cover - network or cache failure
             raise EmbeddingUnavailable(f"could not load {model_name}: {exc}") from exc
         self._name = model_name
-        self._version = f"fastembed=={fastembed.__version__}"
+        # The library version alone does not pin the weights, so record their revision too.
+        directory = getattr(getattr(self._model, "model", None), "_model_dir", None)
+        self._version = f"fastembed=={fastembed.__version__};weights={weights_revision(directory)}"
 
     @property
     def model_name(self) -> str:

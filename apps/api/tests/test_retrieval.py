@@ -20,7 +20,11 @@ from sqlalchemy.orm import Session
 from app.policy.indexing import PolicyIndexError, index_policies
 from app.policy.retrieval import PolicyRetriever, RetrievalMethod
 from app.policy.retrieval.bm25 import BM25Index
-from app.policy.retrieval.embeddings import EmbeddingUnavailable, HashingEmbedder
+from app.policy.retrieval.embeddings import (
+    EmbeddingUnavailable,
+    HashingEmbedder,
+    weights_revision,
+)
 from app.policy.retrieval.fusion import reciprocal_rank_fusion
 from app.policy.retrieval.text import tokenize
 from app.policy.retrieval.types import PolicyEvidence, RetrievalResult
@@ -94,6 +98,13 @@ def test_evidence_types_carry_no_confidence_or_support_claim() -> None:
     names = {f.name for f in dataclasses.fields(PolicyEvidence)}
     names |= {f.name for f in dataclasses.fields(RetrievalResult)}
     assert not names & {"confidence", "probability", "supported", "sufficient", "is_answer"}
+
+
+def test_weights_revision_is_read_from_the_cache_path() -> None:
+    revision = "a" * 40
+    assert weights_revision(f"/cache/models--x/snapshots/{revision}") == revision
+    assert weights_revision("/somewhere/else/model") == "unknown"
+    assert weights_revision(None) == "unknown"
 
 
 # --- retrieval over the indexed corpus -------------------------------------------------------
