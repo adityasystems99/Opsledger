@@ -300,3 +300,12 @@ def test_seeded_dates_are_not_in_the_future_of_the_business_date(db: Session) ->
     ):
         late = scalar(db, f"SELECT count(*) FROM {table} WHERE {column} > :c", c=cutoff)
         assert late == 0, f"{table}.{column}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["orders", "customer_accounts", "shipments", "refund_transactions WHERE state = 'SUCCEEDED'"],
+)
+def test_plan_row_minimums(db: Session, source: str) -> None:
+    """Plan section 0: at least 25 each of orders, accounts, shipments and refund records."""
+    assert int(str(scalar(db, f"SELECT count(*) FROM {source}"))) >= 25
