@@ -1,0 +1,5 @@
+# Reviewed false positives. Each line is one finding's fingerprint (commit:file:rule:line).
+
+# A made-up idempotency value hard-coded in the duplicate-key database test.
+896df3822b0d64a72b80d79d55f9ae4729ba97a3:apps/api/tests/test_constraints_and_finance.py:generic-api-key:456
+896df3822b0d64a72b80d79d55f9ae4729ba97a3:apps/api/tests/test_constraints_and_finance.py:generic-api-key:459
