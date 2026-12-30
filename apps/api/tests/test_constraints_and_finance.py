@@ -559,7 +559,7 @@ def test_agents_cannot_record_an_approval_decision(db: Session) -> None:
 
 def _ledger_entry(
     o: Order, payment: PaymentRecord, journal: uuid.UUID, direction: str, amount: str
-):
+) -> FinancialLedgerEntry:
     return FinancialLedgerEntry(
         workspace_id=o.workspace_id,
         journal_id=journal,
