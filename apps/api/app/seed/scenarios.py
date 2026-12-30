@@ -441,15 +441,15 @@ ORDERS: tuple[OrderSpec, ...] = (
         tags=("eval_fixture:PC-1", "electronics"),
     ),
     OrderSpec(
-        "ORD-1031", "C28", "2026-12-18 08:30",
+        "ORD-1031", "C28", "2026-12-28 08:30",
         (("PERI-CK-02", 1), ("PERI-MG-01", 1)), DELIVERED,
-        (Ship((1, 2), SS.DELIVERED, "2026-12-18", "2026-12-19"),), PM.UPI,
+        (Ship((1, 2), SS.DELIVERED, "2026-12-28", "2026-12-29"),), PM.UPI,
         tags=("eval_fixture:PC-3", "perishable", "multi_item"),
     ),
     OrderSpec(
-        "ORD-1032", "C29", "2026-12-12 17:45",
+        "ORD-1032", "C29", "2026-12-23 17:45",
         (("HOME-GL-03", 3), ("BOOK-NV-01", 1)), DELIVERED,
-        (Ship((1, 2), SS.DELIVERED, "2026-12-13", "2026-12-16"),), PM.CARD, discount="100",
+        (Ship((1, 2), SS.DELIVERED, "2026-12-24", "2026-12-29"),), PM.CARD, discount="100",
         tags=("eval_fixture:TC-2", "multi_item"),
     ),
     OrderSpec(

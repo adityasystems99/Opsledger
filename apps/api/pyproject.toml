@@ -40,7 +40,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["app", "tests"]
+files = ["app", "tests", "evals"]
 
 [dependency-groups]
 dev = [
