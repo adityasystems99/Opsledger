@@ -105,7 +105,7 @@ class Order(TimestampMixin, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     order_number: Mapped[str] = mapped_column(String(32))
     account_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    shipping_address_id: Mapped[uuid.UUID]
+    shipping_address_id: Mapped[uuid.UUID] = mapped_column(index=True)
     status: Mapped[str] = mapped_column(String(24))
     placed_at: Mapped[datetime]
     currency: Mapped[str] = mapped_column(CURRENCY_CODE, server_default="INR", default="INR")

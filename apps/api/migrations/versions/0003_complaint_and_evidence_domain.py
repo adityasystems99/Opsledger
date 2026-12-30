@@ -108,7 +108,12 @@ def upgrade() -> None:
         sa.Column("sequence", sa.Integer(), nullable=False),
         sa.Column("author_role", sa.String(length=16), nullable=False),
         sa.Column("trust_level", sa.String(length=24), nullable=False),
-        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column(
+            "body",
+            sa.Text(),
+            nullable=False,
+            comment="UNTRUSTED when author_role is CUSTOMER (see trust_level)",
+        ),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
             "created_at",

@@ -466,10 +466,10 @@ class FinancialLedgerEntry(CreatedAtMixin, Base):
     journal_id: Mapped[uuid.UUID]
     order_id: Mapped[uuid.UUID] = mapped_column(index=True)
     payment_record_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("payment_records.id", ondelete="CASCADE")
+        ForeignKey("payment_records.id", ondelete="CASCADE"), index=True
     )
     refund_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("refund_transactions.id", ondelete="CASCADE")
+        ForeignKey("refund_transactions.id", ondelete="CASCADE"), index=True
     )
     entry_type: Mapped[str] = mapped_column(String(24))
     account_code: Mapped[str] = mapped_column(String(32))

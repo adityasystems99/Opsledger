@@ -111,7 +111,7 @@ class CustomerAccount(TimestampMixin, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     customer_id: Mapped[uuid.UUID] = mapped_column(index=True)
     account_number: Mapped[str] = mapped_column(String(32))
-    tier_code: Mapped[str] = mapped_column(ForeignKey("account_tiers.code"))
+    tier_code: Mapped[str] = mapped_column(ForeignKey("account_tiers.code"), index=True)
     status: Mapped[str] = mapped_column(String(16))
     opened_at: Mapped[datetime]
     # UNTRUSTED: free text entered by support staff from customer statements. Never an

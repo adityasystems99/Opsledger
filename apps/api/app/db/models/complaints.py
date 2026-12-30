@@ -114,7 +114,9 @@ class ComplaintMessage(CreatedAtMixin, Base):
     sequence: Mapped[int] = mapped_column(Integer)
     author_role: Mapped[str] = mapped_column(String(16))
     trust_level: Mapped[str] = mapped_column(String(24))
-    body: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(
+        Text, comment="UNTRUSTED when author_role is CUSTOMER (see trust_level)"
+    )
     sent_at: Mapped[datetime]
 
 
