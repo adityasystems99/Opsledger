@@ -5,7 +5,6 @@ Customer complaint resolution with safe refund execution: policy answers with ci
 **Status: Phase 1 of 9, awaiting review.** Built: the database schema and migrations, ten policy documents, synthetic seed data, keyword and vector retrieval, and an evaluation skeleton. Not built: the rules engine, the three tools, the agent, approvals and refund execution. The web page only reports whether the API and database are up, and nothing is deployed.
 
 - [Architecture and delivery plan](docs/architecture-plan.md)
-- [Phase 1 report](docs/phase-1.md)
 - [Database design](docs/database-schema.md) and [column reference](docs/schema-reference.md)
 - [Phase 0 spike results](docs/spikes.md)
 
