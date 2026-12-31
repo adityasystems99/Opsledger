@@ -38,6 +38,7 @@ services:
       DATABASE_URL: postgresql://opsledger_app:${APP_DB_PASSWORD}@db:5432/opsledger
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_FALLBACK_MODEL: ${GROQ_FALLBACK_MODEL-openai/gpt-oss-20b}
       SESSION_SECRET: ${SESSION_SECRET:-}
       CAPABILITY_SECRET: ${CAPABILITY_SECRET:-}
     ports:

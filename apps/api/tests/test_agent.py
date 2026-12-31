@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
@@ -191,6 +192,38 @@ def test_groq_brain_calls_tools_and_fails_closed() -> None:
     assert ran == ["lookup_order"] and calls[0] == "Bearer test-key"
     with pytest.raises(BrainUnavailable, match="quota"):
         brain.extract("hello", {})
+
+
+def test_a_used_up_model_hands_over_to_the_backup_model() -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content)["model"])
+        if asked[-1] == "first":
+            return httpx.Response(429, headers={"retry-after": "3600"})
+        message = {"content": '{"kind": "REFUND_REQUEST", "order_number": "ord-1033"}'}
+        return httpx.Response(200, json={"choices": [{"message": message}], "usage": {}})
+
+    brain = GroqBrain("test-key", "first", backup="second",
+                      client=httpx.Client(transport=httpx.MockTransport(handler)))  # fmt: skip
+    assert brain.extract("Return it, ORD-1033.", {}).order_number == "ORD-1033"
+    brain.extract("And again.", {})
+    # The first model is not asked twice in one turn, and the trace can name who answered.
+    assert asked == ["first", "second", "second"] and brain.name == "second"
+
+
+def test_the_rules_answer_only_after_both_models_fail() -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content)["model"])
+        return httpx.Response(429, headers={"retry-after": "3600"})
+
+    brain = GroqBrain("test-key", "first", backup="second",
+                      client=httpx.Client(transport=httpx.MockTransport(handler)))  # fmt: skip
+    with pytest.raises(BrainUnavailable, match="quota"):
+        brain.extract("hello", {})
+    assert asked == ["first", "second"]
 
 
 class _NoReason(OfflineBrain):

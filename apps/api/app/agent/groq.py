@@ -94,16 +94,29 @@ class GroqBrain:
         api_key: str,
         model: str,
         *,
+        backup: str | None = None,
         client: httpx.Client | None = None,
         max_wait: float = 20,
     ) -> None:
         self._max_wait = max_wait
+        self._backup = backup if backup != model else None
         self.name = model
         self.usage = Usage()
         self._key = api_key
         self._client = client or httpx.Client(timeout=30)
 
     def _complete(self, messages: list[dict[str, Any]], **options: Any) -> dict[str, Any]:
+        try:
+            return self._request(messages, options)
+        except BrainUnavailable:
+            if self._backup is None:
+                raise
+            # The backup model has its own quota. It serves the rest of the turn, and the
+            # trace records it as the model that answered.
+            self.name, self._backup = self._backup, None
+            return self._request(messages, options)
+
+    def _request(self, messages: list[dict[str, Any]], options: dict[str, Any]) -> dict[str, Any]:
         body = {"model": self.name, "messages": messages, "temperature": 0,
                 "max_completion_tokens": 1024, **options}  # fmt: skip
         if "gpt-oss" in self.name:

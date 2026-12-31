@@ -118,9 +118,19 @@ class Services:
     def model_name(self) -> str:
         return self.settings.groq_model if self.groq_key else OfflineBrain.name
 
+    @property
+    def backup_model_name(self) -> str | None:
+        backup = self.settings.groq_fallback_model
+        return backup if self.groq_key and backup != self.settings.groq_model else None
+
     def brain(self) -> Brain:
         if self.groq_key:
-            return GroqBrain(self.groq_key, self.settings.groq_model, max_wait=5)
+            return GroqBrain(
+                self.groq_key,
+                self.settings.groq_model,
+                backup=self.settings.groq_fallback_model or None,
+                max_wait=5,
+            )
         return OfflineBrain()
 
 
@@ -189,6 +199,7 @@ def build_router(services: Services) -> APIRouter:
         return {
             "session": services.sessions.read(request) is not None,
             "model": services.model_name,
+            "backup_model": services.backup_model_name,
             "live_model": bool(services.groq_key),
             "customers": [{"ref": c.ref, "name": c.name, "tier": c.tier.value}
                           for c in catalog.CUSTOMERS],

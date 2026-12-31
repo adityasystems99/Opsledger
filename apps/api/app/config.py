@@ -3,7 +3,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore")
+    # A start-up error must not quote the environment back into a host's logs.
+    model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
 
     database_url: SecretStr
     migration_database_url: SecretStr | None = None
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     # Without a key the rule-based brain answers, and the UI says so.
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-120b"
+    # Tried when the first model is out of quota or down. Set it empty to turn it off.
+    groq_fallback_model: str = "openai/gpt-oss-20b"
     # Signs the demo session cookie. A random one is used when unset, so a restart signs
     # everyone out.
     session_secret: SecretStr | None = None

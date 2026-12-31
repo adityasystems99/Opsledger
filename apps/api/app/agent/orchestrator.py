@@ -90,7 +90,7 @@ _CATEGORY = {
     RR.CANCELLATION: ComplaintCategory.CANCELLATION,
 }
 _QUESTIONS = {
-    "order_number": "What is the order number? It looks like ORD-1001.",
+    "order_number": "What is your order number? It has the form ORD-1001.",
     "reason": "What happened with it? For example: damaged, faulty, wrong item, never "
     "arrived, late, or you changed your mind.",
     "items": "Which item or items do you mean?",

@@ -2,6 +2,9 @@
 
 Creates the two lower-privileged roles, runs ``app.cli setup``, then replaces this process with
 the API, which is given only the runtime role's URL. Safe to run on every start.
+
+With ``--setup-only`` it prepares the database and exits. That is for a host that starts the
+API itself, such as Vercel: run it once from your own machine with the owner URL.
 """
 
 from __future__ import annotations
@@ -59,7 +62,7 @@ def provision(owner_url: str, passwords: dict[str, str]) -> None:
             db.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(migrator))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     owner_url = os.environ["DATABASE_OWNER_URL"]
     passwords = {
         MIGRATOR: os.environ["MIGRATION_DB_PASSWORD"],
@@ -70,6 +73,9 @@ def main() -> None:
     os.environ["DATABASE_URL"] = role_url(owner_url, RUNTIME, passwords[RUNTIME])
     if cli.main(["setup"]) != 0:
         raise SystemExit("error: database setup failed")
+    if "--setup-only" in (sys.argv[1:] if argv is None else argv):
+        print(f"database ready; give the API the {RUNTIME} login")
+        return
     for name in BOOTSTRAP_ONLY:
         os.environ.pop(name, None)
     sys.stdout.flush()
