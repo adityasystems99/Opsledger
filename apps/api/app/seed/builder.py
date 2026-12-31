@@ -100,7 +100,8 @@ def product_hash(p: catalog.ProductSpec) -> str:
 
 
 def seed_checksum(seed_version: str) -> str:
-    """Fingerprint of the seed definition: changes whenever any scenario or catalogue entry does."""
+    """Fingerprint of the seed's inputs. Changes to the building code are covered by
+    ``SEED_VERSION``; a test pins the rows so that such a change cannot go unnoticed."""
     return sha256_json(
         {
             "version": seed_version,
@@ -110,6 +111,13 @@ def seed_checksum(seed_version: str) -> str:
             "extra_addresses": repr(sorted(catalog.EXTRA_ADDRESSES.items())),
             "products": repr(catalog.PRODUCTS),
             "orders": repr(ORDERS),
+            "cities": repr(sorted(catalog.CITIES.items())),
+            "carriers": repr(catalog.CARRIERS),
+            "reviewers": repr(catalog.REVIEWERS),
+            "shipping": repr((catalog.FREE_SHIPPING_FROM, catalog.SHIPPING_FEE)),
+            "pickup_fee": repr(PICKUP_FEE),
+            "sla_days": repr(sorted(SLA_DAYS.items())),
+            "fee_free_tiers": repr(sorted(FEE_FREE_TIERS)),  # a set: repr order varies
         }
     )
 
@@ -117,16 +125,14 @@ def seed_checksum(seed_version: str) -> str:
 def ensure_reference_data(session: Session) -> None:
     """Global rows shared by every workspace: tiers and product snapshots."""
     for code, name, rank, min_spend, description in catalog.TIERS:
-        if session.get(AccountTier, code.value) is None:
-            session.add(
-                AccountTier(
-                    code=code.value,
-                    name=name,
-                    rank=rank,
-                    min_trailing_year_spend=Decimal(min_spend),
-                    description=description,
-                )
-            )
+        tier = session.get(AccountTier, code.value)
+        if tier is None:
+            tier = AccountTier(code=code.value)
+            session.add(tier)
+        tier.name = name
+        tier.rank = rank
+        tier.min_trailing_year_spend = Decimal(min_spend)
+        tier.description = description
     for p in catalog.PRODUCTS:
         digest = product_hash(p)
         pid = stable_id("product_snapshot", p.sku, digest)

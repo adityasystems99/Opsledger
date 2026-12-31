@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -15,16 +18,17 @@ from app.db.session import make_engine, make_session_factory, session_scope
 from app.policy.corpus import load_corpus
 from app.policy.indexing import index_policies
 from app.policy.ingest import ingest_corpus
-from app.seed import catalog
+from app.seed import builder, catalog
 from app.seed.money import money, price_lines, refund_for_units
 from app.seed.runner import SeedConflictError, database_fingerprint, seed_template
 from app.seed.scenarios import (
     INJECTION_CARRIER_NOTE,
     INJECTION_ORDER_NOTE,
     ORDERS,
+    SEED_VERSION,
     TEMPLATE_SLUG,
 )
-from tests.conftest import alembic_config, scalar
+from tests.conftest import API_DIR, alembic_config, scalar
 
 
 def _counts(db: Session) -> dict[str, int]:
@@ -324,3 +328,74 @@ def test_seeded_dates_are_not_in_the_future_of_the_business_date(db: Session) ->
 def test_plan_row_minimums(db: Session, source: str) -> None:
     """Plan section 0: at least 25 each of orders, accounts, shipments and refund records."""
     assert int(str(scalar(db, f"SELECT count(*) FROM {source}"))) >= 25
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "value"),
+    [
+        (catalog, "CITIES", {**catalog.CITIES, "pune": catalog.CITIES["guwahati"]}),
+        (catalog, "CARRIERS", ("Other Carrier",)),
+        (catalog, "REVIEWERS", ("reviewer:someone",)),
+        (catalog, "FREE_SHIPPING_FROM", Decimal("1.00")),
+        (catalog, "SHIPPING_FEE", Decimal("149.00")),
+        (builder, "PICKUP_FEE", Decimal("149.00")),
+        (builder, "SLA_DAYS", {}),
+        (builder, "FEE_FREE_TIERS", {"GOLD"}),
+    ],
+)
+def test_the_checksum_notices_every_seed_input(
+    monkeypatch: pytest.MonkeyPatch, module: object, name: str, value: object
+) -> None:
+    before = builder.seed_checksum(SEED_VERSION)
+    monkeypatch.setattr(module, name, value)
+    assert builder.seed_checksum(SEED_VERSION) != before
+
+
+def test_the_checksum_does_not_depend_on_the_process() -> None:
+    code = (
+        "from app.seed.builder import seed_checksum\n"
+        "from app.seed.scenarios import SEED_VERSION\n"
+        "print(seed_checksum(SEED_VERSION))"
+    )
+    found = {
+        subprocess.run(  # noqa: S603 (fixed command, our own interpreter)
+            [sys.executable, "-c", code],
+            cwd=API_DIR,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for seed in ("1", "2", "3")
+    }
+    assert found == {builder.seed_checksum(SEED_VERSION)}
+
+
+# Code can change the rows without changing any input the checksum covers. When this fails,
+# bump SEED_VERSION so existing databases are told to reset, then record the new value.
+SEEDED_ROWS = {"1.0.0": "b8177ae1b94cef09a06fd05a568b87065ab4c8044db91ebc5d1dc027eaf17585"}
+
+
+@pytest.mark.integration
+def test_changed_seed_output_needs_a_new_seed_version(db: Session) -> None:
+    tables = database_fingerprint(db)
+    seeded = {
+        name: value
+        for name, value in tables.items()
+        if not name.startswith("policy_") and name != "workspaces"
+    }
+    assert {SEED_VERSION: builder.sha256_json(seeded)} == SEEDED_ROWS
+
+
+@pytest.mark.integration
+def test_reset_applies_a_changed_account_tier(
+    migration_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code, name, rank, _, text_ = catalog.TIERS[1]
+    changed = (catalog.TIERS[0], (code, name, rank, "99999", text_), *catalog.TIERS[2:])
+    monkeypatch.setattr(catalog, "TIERS", changed)
+    seed_template(migration_db, reset=True)
+    spend = scalar(
+        migration_db, "SELECT min_trailing_year_spend FROM account_tiers WHERE code = 'SILVER'"
+    )
+    assert spend == Decimal("99999.00")
