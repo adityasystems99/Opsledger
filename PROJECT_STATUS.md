@@ -7,7 +7,7 @@ Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deploy
 | | Scope | State |
 |---|---|---|
 | M1 | Database, deterministic policy engine, three tools | Done |
-| M2 | Agent and multi-turn complaint resolution | Done. Live Groq calls never exercised |
+| M2 | Agent and multi-turn complaint resolution | Done, including live Groq |
 | M3 | Approval, capability, execution, idempotency | Done |
 | M4 | Chaos mode, reconciliation, audit trail | Done |
 | M5 | HTTP API, dashboard, execution trace | Done |
@@ -17,18 +17,18 @@ Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deploy
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | 311 passed (about 5 minutes) |
+| Backend tests (`pytest`) | 315 passed, 0 failed |
 | Lint, format, types (`ruff`, `mypy --strict`) | clean |
-| `python -m evals.run` (offline interpreter) | mandatory 15/15, data checks 5/5 |
+| Evaluations, offline interpreter | mandatory 15/15, data checks 5/5 |
+| Evaluations, live model | each of 15 passed, not in a single run: [record](docs/evaluations/README.md) |
 | Web lint, typecheck, unit tests, build | pass (6 unit tests) |
-| Fresh clone, `docker compose up`, browser flow in headless Edge | pass: chaos preset, approval, execution, integrity, trace |
-| Secret scan of git history (gitleaks) | 27 commits, no leaks |
+| Browser, offline: both chaos scenarios, injection preset, approval popup | pass |
+| Browser, live model: complaint, missing order number, approval, refund | pass |
+| Fresh clone of `b8f3a8a`, `docker compose up`, offline browser flows | pass |
+| `/healthz`, `/readyz` (local servers) | ok, ready |
+| Secrets: gitleaks (30 commits); Groq key searched for in files, history, web bundle, logs | none found |
 
-The browser, fresh-clone and secret checks ran before the review fixes below; tests and
-evaluations ran after them.
-
-The browser flow covered the 503 scenario. The lost-reply scenario, damage-claim evidence
-and injection presets are covered by tests and evaluations, not clicked through in a browser.
+Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
 ## Security review
 
@@ -45,21 +45,22 @@ It reported no way to move money without approval and no cross-customer access.
 
 ## What the evaluation result does and does not show
 
-The 15 cases run the real agent, approval and execution code and assert database state. They
-use the rule-based interpreter, and their runners were written after the features, by the
-same author. They show the safety and money rules hold on these scenarios; they say nothing
-about how well a language model understands customers. `python -m evals.run --live` has not
-been run.
+The 15 cases run the real agent, approval and execution code and assert database state.
+Their runners were written after the features, by the same author. The offline results show
+the money and safety rules hold on these scenarios. The live results cover one scripted
+phrasing per case, so they are not a measure of how well the model understands customers.
 
 ## Blockers for deployment
 
 Needs the owner: a GitHub repository and push approval, Neon, Render and Vercel accounts, and
-optionally a Groq API key. Steps: [docs/deployment.md](docs/deployment.md) (untested against
+the Groq API key set in the host. Steps: [docs/deployment.md](docs/deployment.md) (untested against
 those services).
 
 ## Known limitations
 
-- The Groq integration is tested against a mock only; model name and parameters are unverified.
+- The Groq key in use allows about 100 requests a day and 8,000 tokens a minute. A complaint
+  takes about 4 requests. After that the app answers with the rule-based interpreter and says
+  so in the reply.
 - The offline interpreter recognises a narrow set of phrasings.
 - The payment provider and carrier are simulators.
 - A severe-delay refund does not cancel the dispatched shipment, although POL-02-2.2 treats it
