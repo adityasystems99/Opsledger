@@ -1,8 +1,7 @@
 """The three tools a language model may request, and no others.
 
-Phase 1 fixes the names only. ``lookup_order`` and ``check_eligibility`` are implemented in
-Phase 3 and ``execute_refund`` in Phase 4. Retrieval, shipment cancellation and
-reconciliation are internal services, never tools. ``agent_tool_events`` has a CHECK
+``lookup_order`` and ``check_eligibility`` are in the modules of those names. Retrieval,
+shipment cancellation and reconciliation are internal services, never tools. ``agent_tool_events`` has a CHECK
 constraint that admits only these names.
 """
 

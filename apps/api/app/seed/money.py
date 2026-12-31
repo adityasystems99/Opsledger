@@ -3,17 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
-PAISA = Decimal("0.01")
-ZERO = Decimal("0.00")
-
-
-def money(value: Decimal | int | str) -> Decimal:
-    """Round to the nearest paisa, halves up (POL-07-1.4)."""
-    if isinstance(value, float):
-        raise TypeError("money must never be built from a float")
-    return Decimal(value).quantize(PAISA, rounding=ROUND_HALF_UP)
+from app.domain.money import PAISA, ZERO, money
 
 
 @dataclass(frozen=True)
@@ -50,6 +42,9 @@ def price_lines(
         tax = money((g - share) * bps / Decimal(10000))
         result.append(LineAmounts(qty, money(price), g, share, tax, g - share + tax))
     return result
+
+
+__all__ = ["PAISA", "ZERO", "LineAmounts", "money", "price_lines", "refund_for_units"]
 
 
 def refund_for_units(line: LineAmounts, units: int) -> Decimal:
