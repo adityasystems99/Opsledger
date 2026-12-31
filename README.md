@@ -125,6 +125,7 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` | optional | live model and its backup |
 | `SESSION_SECRET`, `CAPABILITY_SECRET` | when hosted | signing keys |
 | `COOKIE_SECURE`, `PROXY_HOPS`, `MAX_LIVE_WORKSPACES`, `MAX_DEMO_WORKSPACES` | optional | hosting limits |
+| `MAINTENANCE_DATABASE_URL` | hosted demo | owner login, used only to delete expired demo copies |
 
 ## Run locally
 

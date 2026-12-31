@@ -78,7 +78,8 @@ Vercel (web and API) and Neon (database), all on free plans: see
 - Someone who forges client addresses can exhaust the shared rate limit and block others.
 - Damage evidence is a text description; no images are stored or analysed.
 - Retrieval recall was tuned on the queries used to measure it.
-- Rate limits are in memory, so one API instance. Demo workspaces expire but are not purged.
+- Rate limits are in memory, so one API instance. Expired demo copies are deleted only when
+  the total reaches its cap, and copies holding security events are never deleted.
 - No seeded order is both returnable and above the senior-approval limit, so that path is not
   exercised end to end.
 - Some seeded records are unrealistic (for example refunds dated before delivery), two

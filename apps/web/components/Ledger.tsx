@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, rupees, type Config, type Dashboard } from "@/lib/api";
 import { outcomes } from "@/lib/format";
+import { startPolling } from "@/lib/poll";
 
 import { IntegrityBanner, Records } from "./Records";
 import { TracePanel } from "./TracePanel";
@@ -45,10 +46,10 @@ export function Ledger() {
 
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const timer = setInterval(load, 5_000);
+    const stop = startPolling(() => void load(), 5_000);
     return () => {
       clearTimeout(first);
-      clearInterval(timer);
+      stop();
     };
   }, [load]);
 

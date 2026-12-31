@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.brain import Brain
@@ -35,7 +37,9 @@ from app.transactions.approval import ApprovalError, Reviewer, decide
 from app.transactions.assessment import add_evidence, assess_claim
 from app.transactions.executor import CapabilityRejected, redeem
 from app.transactions.reconciler import reconcile
-from app.workspaces import create_workspace
+from app.workspaces import create_workspace, purge_expired
+
+logger = logging.getLogger(__name__)
 
 # Ready-made scenarios for reviewers of the demo: who to be and what to say.
 PRESETS = [
@@ -104,6 +108,7 @@ class Services:
         )
         self.limiter = RateLimiter(settings.proxy_hops)
         self._factory: sessionmaker[Session] | None = None
+        self._owner: sessionmaker[Session] | None = None
         key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else ""
         self.groq_key = key.strip()
 
@@ -113,6 +118,19 @@ class Services:
             url = self.settings.database_url.get_secret_value()
             self._factory = make_session_factory(make_engine(url))
         return self._factory
+
+    def make_room(self) -> int:
+        """Delete some expired demo copies; 0 when that is not set up or does not work."""
+        url = self.settings.maintenance_database_url
+        if url is None:
+            return 0
+        try:
+            if self._owner is None:
+                self._owner = make_session_factory(make_engine(url.get_secret_value()))
+            return purge_expired(self._owner)
+        except SQLAlchemyError:
+            logger.exception("could not delete expired demo workspaces")
+            return 0
 
     @property
     def model_name(self) -> str:
@@ -218,6 +236,8 @@ def build_router(services: Services) -> APIRouter:
                 .select_from(Workspace)
                 .where(demo, Workspace.expires_at > utcnow())
             )
+        if total >= services.settings.max_demo_workspaces:
+            total -= services.make_room()
         if total >= services.settings.max_demo_workspaces or (
             (live or 0) >= services.settings.max_live_workspaces
         ):

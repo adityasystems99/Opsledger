@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # everyone out.
     session_secret: SecretStr | None = None
     cookie_secure: bool = False
+    # Schema-owner login, used only to delete expired demo copies when the demo is full, so it
+    # never stops taking visitors. Unset, nothing is deleted.
+    maintenance_database_url: SecretStr | None = None
     # Reverse proxies in front of the API, to find the visitor's address for rate limits.
     proxy_hops: int = 1
     # Every demo session copies the seed data (about 400 KB) and expired copies are not

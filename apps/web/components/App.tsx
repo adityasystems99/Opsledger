@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, rupees, type Config, type Dashboard } from "@/lib/api";
 import { formatDate, humanize, outcomes } from "@/lib/format";
+import { startPolling } from "@/lib/poll";
 
 import { Approvals } from "./Approvals";
 import { Chat } from "./Chat";
@@ -113,10 +114,10 @@ export function App() {
 
   useEffect(() => {
     const first = setTimeout(refresh, 0);
-    const timer = setInterval(refresh, REFRESH_MS);
+    const stop = startPolling(() => void refresh(), REFRESH_MS);
     return () => {
       clearTimeout(first);
-      clearInterval(timer);
+      stop();
     };
   }, [refresh]);
 

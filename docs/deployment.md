@@ -61,6 +61,10 @@ reviewer view must show all six integrity checks passing.
 - Rate limits are held in memory by each API instance, and Vercel may run more than one.
   They do apply per visitor behind the web rewrite (checked on the live site).
 - Every demo session creates a private copy of the data (about 400 KB). Copies expire after
-  24 hours but are not purged, because the runtime role cannot delete audit history. The API
-  refuses new sessions above 200 live or 800 total (`MAX_LIVE_WORKSPACES`,
-  `MAX_DEMO_WORKSPACES`); at that point recreate the database.
+  24 hours. When the total reaches `MAX_DEMO_WORKSPACES` (800), the API deletes the oldest
+  expired copies, using `MAINTENANCE_DATABASE_URL` (the schema-owner login, which the
+  everyday runtime role is not). Their audit events are kept, and so is any copy that recorded
+  a security event. Without that variable nothing is deleted and new sessions are refused.
+  At most 200 copies may be live at once (`MAX_LIVE_WORKSPACES`).
+- Open pages stop refreshing when the tab is hidden or left alone for 10 minutes, so the
+  database can sleep and stays within Neon's monthly free allowance.
