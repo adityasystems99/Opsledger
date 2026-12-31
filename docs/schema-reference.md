@@ -44,9 +44,12 @@ erDiagram
   APPROVAL_REQUESTS ||--o{ REFUND_TRANSACTIONS : "approval_request_id, refund_request_id"
   PAYMENT_RECORDS ||--o{ REFUND_TRANSACTIONS : "payment_record_id, order_id"
   REFUND_REQUESTS ||--o{ REFUND_TRANSACTIONS : "refund_request_id, order_id"
+  REFUND_REQUESTS ||--o{ REFUND_TRANSACTIONS : "refund_request_id, payment_record_id"
   PAYMENT_RECORDS |o--o{ FINANCIAL_LEDGER_ENTRIES : "payment_record_id"
   REFUND_TRANSACTIONS |o--o{ FINANCIAL_LEDGER_ENTRIES : "refund_transaction_id"
   ORDERS ||--o{ FINANCIAL_LEDGER_ENTRIES : "order_id"
+  PAYMENT_RECORDS |o--o{ FINANCIAL_LEDGER_ENTRIES : "payment_record_id, order_id"
+  REFUND_TRANSACTIONS |o--o{ FINANCIAL_LEDGER_ENTRIES : "refund_transaction_id, order_id"
 ```
 
 ### Complaint and evidence
@@ -138,6 +141,7 @@ Checks:
 
 - `ck_account_tiers_code_valid`: `code IN ('STANDARD', 'SILVER', 'GOLD', 'PLATINUM')`
 - `ck_account_tiers_min_spend_non_negative`: `min_trailing_year_spend >= 0`
+- `ck_account_tiers_min_trailing_year_spend_not_nan`: `min_trailing_year_spend <> 'NaN'`
 
 ### `customers`
 
@@ -245,8 +249,13 @@ Checks:
 - `ck_orders_amounts_non_negative`: `subtotal_amount >= 0 AND discount_amount >= 0 AND shipping_amount >= 0 AND tax_amount >= 0`
 - `ck_orders_chaos_scenario_valid`: `chaos_scenario IS NULL OR chaos_scenario IN ('PROVIDER_503', 'REFUND_TIMEOUT_AFTER_CANCEL')`
 - `ck_orders_currency_supported`: `currency = 'INR'`
+- `ck_orders_discount_amount_not_nan`: `discount_amount <> 'NaN'`
 - `ck_orders_discount_within_subtotal`: `discount_amount <= subtotal_amount`
+- `ck_orders_shipping_amount_not_nan`: `shipping_amount <> 'NaN'`
 - `ck_orders_status_valid`: `status IN ('CONFIRMED', 'PARTIALLY_SHIPPED', 'SHIPPED', 'DELIVERED', 'PARTIALLY_FULFILLED', 'CANCELLED')`
+- `ck_orders_subtotal_amount_not_nan`: `subtotal_amount <> 'NaN'`
+- `ck_orders_tax_amount_not_nan`: `tax_amount <> 'NaN'`
+- `ck_orders_total_amount_not_nan`: `total_amount <> 'NaN'`
 - `ck_orders_total_consistent`: `total_amount = subtotal_amount - discount_amount + shipping_amount + tax_amount`
 
 Indexes:
@@ -279,11 +288,15 @@ Unique: (order_id, id); (order_id, line_number)
 Checks:
 
 - `ck_order_items_amounts_non_negative`: `unit_price >= 0 AND discount_amount >= 0 AND tax_amount >= 0`
+- `ck_order_items_discount_amount_not_nan`: `discount_amount <> 'NaN'`
 - `ck_order_items_discount_within_gross`: `discount_amount <= quantity * unit_price`
 - `ck_order_items_fulfilment_within_quantity`: `quantity_fulfilled >= 0 AND quantity_cancelled >= 0 AND quantity_fulfilled + quantity_cancelled <= quantity`
 - `ck_order_items_line_number_positive`: `line_number >= 1`
 - `ck_order_items_line_total_consistent`: `line_total = quantity * unit_price - discount_amount + tax_amount`
+- `ck_order_items_line_total_not_nan`: `line_total <> 'NaN'`
 - `ck_order_items_quantity_positive`: `quantity >= 1`
+- `ck_order_items_tax_amount_not_nan`: `tax_amount <> 'NaN'`
+- `ck_order_items_unit_price_not_nan`: `unit_price <> 'NaN'`
 
 Indexes:
 
@@ -371,6 +384,7 @@ Checks:
 - `ck_product_snapshots_category_valid`: `category IN ('ELECTRONICS', 'APPLIANCES', 'APPAREL', 'HOME', 'BOOKS', 'PERSONAL_CARE', 'PERISHABLE', 'TOYS')`
 - `ck_product_snapshots_gst_rate_range`: `gst_rate_bps BETWEEN 0 AND 2800`
 - `ck_product_snapshots_list_price_non_negative`: `list_price >= 0`
+- `ck_product_snapshots_list_price_not_nan`: `list_price <> 'NaN'`
 
 Indexes:
 
@@ -398,6 +412,7 @@ Unique: (id, order_id); (provider, payment_reference)
 
 Checks:
 
+- `ck_payment_records_amount_not_nan`: `amount <> 'NaN'`
 - `ck_payment_records_amount_positive`: `amount > 0`
 - `ck_payment_records_captured_has_timestamp`: `status <> 'CAPTURED' OR captured_at IS NOT NULL`
 - `ck_payment_records_currency_supported`: `currency = 'INR'`
@@ -434,19 +449,24 @@ Indexes:
 | `updated_at` | TIMESTAMPTZ | no |  |
 | `created_at` | TIMESTAMPTZ | no |  |
 
-Unique: (id, order_id); (workspace_id, id); (workspace_id, request_number)
+Unique: (id, order_id); (id, payment_record_id); (workspace_id, id); (workspace_id, request_number)
 
 Checks:
 
+- `ck_refund_requests_approved_amount_not_nan`: `approved_amount <> 'NaN'`
 - `ck_refund_requests_approved_requires_and_within_eligible`: `approved_amount IS NULL OR (eligible_amount IS NOT NULL AND approved_amount >= 0 AND approved_amount <= eligible_amount)`
 - `ck_refund_requests_currency_supported`: `currency = 'INR'`
 - `ck_refund_requests_eligible_amount_has_assessment_time`: `(eligible_amount IS NULL) = (eligibility_assessed_at IS NULL)`
+- `ck_refund_requests_eligible_amount_not_nan`: `eligible_amount <> 'NaN'`
 - `ck_refund_requests_eligible_within_original`: `eligible_amount IS NULL OR (eligible_amount >= 0 AND eligible_amount <= original_transaction_amount)`
+- `ck_refund_requests_executed_amount_not_nan`: `executed_amount <> 'NaN'`
 - `ck_refund_requests_executed_status_matches_amount`: `status <> 'EXECUTED' OR (approved_amount IS NOT NULL AND executed_amount = approved_amount)`
 - `ck_refund_requests_executed_within_approved`: `executed_amount >= 0 AND executed_amount <= COALESCE(approved_amount, 0)`
 - `ck_refund_requests_original_positive`: `original_transaction_amount > 0`
+- `ck_refund_requests_original_transaction_amount_not_nan`: `original_transaction_amount <> 'NaN'`
 - `ck_refund_requests_reason_valid`: `reason IN ('DAMAGED', 'DEFECTIVE', 'WRONG_ITEM', 'NOT_RECEIVED', 'DELAYED_DELIVERY', 'CHANGE_OF_MIND', 'CANCELLATION')`
 - `ck_refund_requests_refund_method_valid`: `refund_method IN ('ORIGINAL_METHOD', 'STORE_CREDIT')`
+- `ck_refund_requests_requested_amount_not_nan`: `requested_amount <> 'NaN'`
 - `ck_refund_requests_requested_positive`: `requested_amount > 0`
 - `ck_refund_requests_requested_within_original`: `requested_amount <= original_transaction_amount`
 - `ck_refund_requests_status_valid`: `status IN ('REQUESTED', 'ASSESSED', 'AWAITING_APPROVAL', 'APPROVED', 'EXECUTING', 'PENDING_RECONCILIATION', 'EXECUTED', 'REJECTED', 'INELIGIBLE', 'ESCALATED', 'CANCELLED')`
@@ -477,10 +497,13 @@ Unique: (refund_request_id, order_item_id)
 
 Checks:
 
+- `ck_refund_items_approved_amount_not_nan`: `approved_amount <> 'NaN'`
 - `ck_refund_items_approved_requires_and_within_eligible`: `approved_amount IS NULL OR (eligible_amount IS NOT NULL AND approved_amount >= 0 AND approved_amount <= eligible_amount)`
+- `ck_refund_items_eligible_amount_not_nan`: `eligible_amount <> 'NaN'`
 - `ck_refund_items_eligible_non_negative`: `eligible_amount IS NULL OR eligible_amount >= 0`
 - `ck_refund_items_quantity_approved_within_requested`: `quantity_approved IS NULL OR (quantity_approved >= 0 AND quantity_approved <= quantity_requested)`
 - `ck_refund_items_quantity_requested_positive`: `quantity_requested >= 1`
+- `ck_refund_items_requested_amount_not_nan`: `requested_amount <> 'NaN'`
 - `ck_refund_items_requested_non_negative`: `requested_amount >= 0`
 
 Indexes:
@@ -493,10 +516,10 @@ Indexes:
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | `id` | UUID | no | primary key |
-| `refund_request_id` | UUID | no | references `approval_requests.refund_request_id`; references `refund_requests.id` |
+| `refund_request_id` | UUID | no | references `approval_requests.refund_request_id`; references `refund_requests.id`; references `refund_requests.id` |
 | `approval_request_id` | UUID | no | references `approval_requests.id` |
 | `order_id` | UUID | no | references `payment_records.order_id`; references `refund_requests.order_id` |
-| `payment_record_id` | UUID | no | references `payment_records.id` |
+| `payment_record_id` | UUID | no | references `payment_records.id`; references `refund_requests.payment_record_id` |
 | `idempotency_key` | VARCHAR(128) | no |  |
 | `provider` | VARCHAR(32) | no |  |
 | `provider_reference` | VARCHAR(64) | yes |  |
@@ -511,10 +534,11 @@ Indexes:
 | `updated_at` | TIMESTAMPTZ | no |  |
 | `created_at` | TIMESTAMPTZ | no |  |
 
-Unique: (idempotency_key); (provider, provider_reference)
+Unique: (id, order_id); (idempotency_key); (provider, provider_reference)
 
 Checks:
 
+- `ck_refund_transactions_amount_not_nan`: `amount <> 'NaN'`
 - `ck_refund_transactions_amount_positive`: `amount > 0`
 - `ck_refund_transactions_attempt_count_non_negative`: `attempt_count >= 0`
 - `ck_refund_transactions_created_has_no_attempts`: `state <> 'CREATED' OR attempt_count = 0`
@@ -544,9 +568,9 @@ Append-only: UPDATE and DELETE are blocked
 | `entry_sequence` | BIGINT | no |  |
 | `workspace_id` | UUID | no | references `orders.workspace_id`; references `workspaces.id` |
 | `journal_id` | UUID | no |  |
-| `order_id` | UUID | no | references `orders.id` |
-| `payment_record_id` | UUID | yes | references `payment_records.id` |
-| `refund_transaction_id` | UUID | yes | references `refund_transactions.id` |
+| `order_id` | UUID | no | references `orders.id`; references `payment_records.order_id`; references `refund_transactions.order_id` |
+| `payment_record_id` | UUID | yes | references `payment_records.id`; references `payment_records.id` |
+| `refund_transaction_id` | UUID | yes | references `refund_transactions.id`; references `refund_transactions.id` |
 | `entry_type` | VARCHAR(24) | no |  |
 | `account_code` | VARCHAR(32) | no |  |
 | `direction` | VARCHAR(8) | no |  |
@@ -561,6 +585,7 @@ Unique: (entry_sequence)
 Checks:
 
 - `ck_financial_ledger_entries_account_code_valid`: `account_code IN ('PROVIDER_CLEARING', 'SALES_RECEIPTS', 'REFUNDS_PAID', 'STORE_CREDIT_LIABILITY')`
+- `ck_financial_ledger_entries_amount_not_nan`: `amount <> 'NaN'`
 - `ck_financial_ledger_entries_amount_positive`: `amount > 0`
 - `ck_financial_ledger_entries_currency_supported`: `currency = 'INR'`
 - `ck_financial_ledger_entries_direction_valid`: `direction IN ('DEBIT', 'CREDIT')`
@@ -574,6 +599,7 @@ Indexes:
 - `ix_financial_ledger_entries_payment_record_id` on (payment_record_id)
 - `ix_financial_ledger_entries_refund_transaction_id` on (refund_transaction_id)
 - `ix_financial_ledger_entries_workspace_id` on (workspace_id)
+- `uq_ledger_one_posting_per_refund` on (refund_transaction_id, entry_type, account_code, direction) unique where refund_transaction_id IS NOT NULL
 
 ### `idempotency_records`
 
@@ -943,6 +969,7 @@ Unique: (id, refund_request_id); (workspace_id, id)
 
 Checks:
 
+- `ck_approval_requests_amount_not_nan`: `amount <> 'NaN'`
 - `ck_approval_requests_amount_positive`: `amount > 0`
 - `ck_approval_requests_consumed_at_iff_consumed`: `(status = 'CONSUMED') = (consumed_at IS NOT NULL)`
 - `ck_approval_requests_currency_supported`: `currency = 'INR'`

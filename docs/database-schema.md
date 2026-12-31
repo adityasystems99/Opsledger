@@ -122,6 +122,15 @@ The database refuses:
 - transactions that together exceed the request's approved amount, the approval's amount or
   the payment's amount, with row locks against concurrent inserts;
 - lowering any of those three limits below what is already committed;
+- changing a transaction's amount, request, approval, payment or key once recorded, changing a
+  `SUCCEEDED` transaction at all, or deleting a transaction;
+- a transaction on any payment but the request's own, or on one that is not `CAPTURED`, and
+  withdrawing that capture or approval while the transaction stands;
+- an original amount that differs from the payment's, or is changed later;
+- `NaN` in any money column;
+- a refund line larger than its order line;
+- a refund posted to the ledger twice, against another order, or for money that did not move;
+- money guards under `REPEATABLE READ`, where they cannot see concurrent refunds;
 - two in-flight transactions for one request, or a reused idempotency key;
 - `UNKNOWN` without reconciliation pending, or `SUCCEEDED` without a provider reference;
 - a ledger journal whose debits and credits differ (checked at commit);
@@ -155,12 +164,13 @@ message cannot be stored as trusted.
 
 `shipment_events`, `complaint_messages`, `claim_assessments`, `approval_events`,
 `transaction_events`, `financial_ledger_entries`, `security_events`, `audit_events` and the
-four policy history tables reject `UPDATE`, and reject `DELETE` and `TRUNCATE` unless the
-transaction sets `opsledger.allow_purge = 'on'` (used to delete a whole workspace).
+four policy history tables reject `UPDATE`, and reject `DELETE` and `TRUNCATE` except during a
+workspace purge. A purge needs both `opsledger.allow_purge = 'on'` and a session that logged in
+as a member of the table's owner, so `seed --reset` uses the migration URL.
 
 The runtime connection uses the non-superuser `opsledger_app`; Alembic uses the separate
-`opsledger_migrator` owner. The runtime has no `UPDATE` or `DELETE` privileges on
-`audit_events` or `security_events`, in addition to the append-only triggers. The bootstrap
+`opsledger_migrator` owner. The runtime has no `UPDATE` or `DELETE` privilege on any
+append-only table, in addition to the triggers. The bootstrap
 superuser is used only to initialize PostgreSQL roles and extensions. Future migrations must
 explicitly grant the runtime only the privileges needed by new tables.
 Workspace purges detach `audit_events` from the deleted workspace and are blocked while
@@ -184,6 +194,8 @@ external audit export remain out of scope.
 | 0010 | Limits cannot be lowered below money already committed |
 | 0011 | Runtime grants; immutable audit/security tables are not updateable or deletable by the app role |
 | 0012 | Workspace purge preserves audit events and blocks deletion while security events exist |
+| 0013 | Runtime role loses `UPDATE`/`DELETE` on every append-only table; only an owner login can purge |
+| 0014 | Recorded money cannot be rewritten; guard functions pin `search_path` |
 
 Every revision has a downgrade. Tests apply them to an empty database, compare the result
 with the models, and downgrade to nothing and back.

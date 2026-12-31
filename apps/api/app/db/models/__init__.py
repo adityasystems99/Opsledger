@@ -1,5 +1,8 @@
 """All ORM models. Importing this package registers every table on ``Base.metadata``."""
 
+from sqlalchemy import CheckConstraint, Numeric
+
+from app.db.base import Base
 from app.db.models.agent import (
     AgentToolEvent,
     AgentTrace,
@@ -74,3 +77,12 @@ __all__ = [
     "TransactionEvent",
     "Workspace",
 ]
+
+
+# NaN compares greater than every number, so it passes "> 0" and defeats every ceiling.
+for _table in Base.metadata.tables.values():
+    for _column in _table.columns:
+        if isinstance(_column.type, Numeric):
+            _table.append_constraint(
+                CheckConstraint(f"{_column.name} <> 'NaN'", name=f"{_column.name}_not_nan")
+            )

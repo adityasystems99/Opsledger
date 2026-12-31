@@ -101,6 +101,7 @@ class RefundRequest(TimestampMixin, Base):
         UniqueConstraint("workspace_id", "id"),
         UniqueConstraint("workspace_id", "request_number"),
         UniqueConstraint("id", "order_id"),
+        UniqueConstraint("id", "payment_record_id"),
         ForeignKeyConstraint(
             ["workspace_id", "order_id"],
             ["orders.workspace_id", "orders.id"],
@@ -312,6 +313,14 @@ class RefundTransaction(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("idempotency_key"),
         UniqueConstraint("provider", "provider_reference"),
+        UniqueConstraint("id", "order_id"),
+        # The money goes back along the payment the request was assessed against.
+        ForeignKeyConstraint(
+            ["refund_request_id", "payment_record_id"],
+            ["refund_requests.id", "refund_requests.payment_record_id"],
+            name="fk_refund_transactions_request_payment",
+            ondelete="CASCADE",
+        ),
         ForeignKeyConstraint(
             ["refund_request_id", "order_id"],
             ["refund_requests.id", "refund_requests.order_id"],
@@ -444,6 +453,27 @@ class FinancialLedgerEntry(CreatedAtMixin, Base):
             ["workspace_id", "order_id"],
             ["orders.workspace_id", "orders.id"],
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["refund_transaction_id", "order_id"],
+            ["refund_transactions.id", "refund_transactions.order_id"],
+            name="fk_ledger_refund_order",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["payment_record_id", "order_id"],
+            ["payment_records.id", "payment_records.order_id"],
+            name="fk_ledger_payment_order",
+            ondelete="CASCADE",
+        ),
+        Index(
+            "uq_ledger_one_posting_per_refund",
+            "refund_transaction_id",
+            "entry_type",
+            "account_code",
+            "direction",
+            unique=True,
+            postgresql_where=text("refund_transaction_id IS NOT NULL"),
         ),
         CheckConstraint(check_in("account_code", LedgerAccount), name="account_code_valid"),
         CheckConstraint(check_in("direction", LedgerDirection), name="direction_valid"),
