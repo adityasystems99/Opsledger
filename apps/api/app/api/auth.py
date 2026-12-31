@@ -83,15 +83,16 @@ def require_csrf(request: Request) -> None:
 class RateLimiter:
     """Per-client sliding window, in memory: the demo runs one instance."""
 
-    def __init__(self) -> None:
+    def __init__(self, proxy_hops: int = 1) -> None:
+        self._hops = max(1, proxy_hops)
         self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
         self._lock = Lock()
 
     def check(self, request: Request, bucket: str, limit: int, window: int = 60) -> None:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        client = forwarded.split(",")[-1].strip() or (
-            request.client.host if request.client else "unknown"
-        )
+        # Each proxy appends the address it saw, so only the last `hops` entries are ours.
+        seen = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p]
+        client = seen[-min(self._hops, len(seen))] if seen else ""
+        client = client or (request.client.host if request.client else "unknown")
         now = time.monotonic()
         with self._lock:
             hits = self._hits[(client, bucket)]

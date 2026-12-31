@@ -2,11 +2,24 @@
 
 Customer complaint resolution with safe refund execution: policy answers with citations, refund amounts computed by code instead of a language model, and human approval before any money moves.
 
-**Status: Phase 1 of 9, awaiting review.** Built: the database schema and migrations, ten policy documents, synthetic seed data, keyword retrieval, optional vector retrieval tooling, and an evaluation skeleton. The Docker API does not expose policy retrieval; pgvector being installed does not make hybrid retrieval deployment-ready. Not built: the rules engine, the three tools, the agent, approvals and refund execution. The web page only reports whether the API and database are up, and nothing is deployed.
+A customer describes a problem. The agent understands it, finds the governing policy clauses and checks the order. A rules engine, not the model, decides eligibility and computes the refund. A person approves. Execution is idempotent, survives a failing or silent payment provider, and every step is on a hash-chained audit trail. All data is synthetic.
 
-- [Architecture and delivery plan](docs/architecture-plan.md)
-- [Database design](docs/database-schema.md) and [column reference](docs/schema-reference.md)
-- [Phase 0 spike results](docs/spikes.md)
+**Status:** works locally end to end; not deployed. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what has been verified and what has not.
+
+- [Architecture](docs/architecture-plan.md), [database design](docs/database-schema.md), [column reference](docs/schema-reference.md)
+- [Deployment](docs/deployment.md)
+
+## Demonstration (about five minutes)
+
+Open the web app and choose **Start a private demo**. Each visitor gets their own copy of the data.
+
+1. **Missing order number, approval.** Scenario "Return a kettle": send both lines, note the quote and cited clauses, choose *Switch to reviewer*, open *Review*, give a reason, *Approve and execute*.
+2. **Provider failures.** Scenario "Chaos: provider returns 503 twice": approve it and read *Money movement* in the trace: two 503s, one payment.
+3. **Lost reply.** Scenario "Chaos: cancel succeeds, refund reply is lost": approve it. The refund shows as pending, never failed. *Reconcile now* (or wait about 30 seconds) settles it without paying twice.
+4. **Injection.** "Fake manager approval in chat": no refund is created; the reviewer view records the attempts.
+5. **Abstention.** "A question the policies don't answer": it says it does not know and escalates.
+
+The reviewer view also shows the integrity checks (ledger balance, audit hash chain).
 
 ## Run locally
 
@@ -16,6 +29,10 @@ Needs Docker. First copy `.env.example` to `.env` and set distinct values for
 ```bash
 docker compose up -d --build --wait
 ```
+
+That migrates and seeds the database, then starts the API and web app. Without
+`GROQ_API_KEY` in `.env`, a built-in rule-based interpreter answers instead of a language
+model, and the page says so.
 
 | Service | Address |
 |---|---|
@@ -71,11 +88,16 @@ uv run --env-file ../../.env python -m app.cli search "my fruit arrived rotten" 
 
 ## Evaluation
 
+One command runs the 15 mandatory cases (three each: policy conflicts, tool use and
+calculations, chaos and idempotency, abstention, prompt injection) plus 5 data checks, in a
+throwaway database:
+
 ```bash
-uv run --env-file ../../.env python -m evals.run
+cd apps/api && uv run --env-file ../../.env python -m evals.run
 ```
 
-The 15 mandatory cases report `PENDING_IMPLEMENTATION` until the features they exercise exist. Their data and policy preconditions are checked now. Reports are written to `apps/api/evals/reports/`.
+Add `--live` to run the same cases with the Groq model (needs `GROQ_API_KEY`). Reports are
+written to `apps/api/evals/reports/`.
 
 ## Checks
 

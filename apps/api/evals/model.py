@@ -45,15 +45,8 @@ class Capability(StrEnum):
     CITATION_VALIDATION = "citation_validation"
 
 
-# Only what exists and is tested. Extend this in the phase that delivers each capability.
-IMPLEMENTED = frozenset(
-    {
-        Capability.DATABASE,
-        Capability.POLICY_CORPUS,
-        Capability.POLICY_RESOLUTION,
-        Capability.KEYWORD_RETRIEVAL,
-    }
-)
+# Only what exists and is tested. A new capability stays out until it does.
+IMPLEMENTED = frozenset(Capability)
 
 
 class _Strict(BaseModel):

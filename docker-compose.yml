@@ -21,15 +21,30 @@ services:
       timeout: 3s
       retries: 20
 
+  # Migrates and seeds, then exits. The only service given the migration credential.
+  setup:
+    build: ./apps/api
+    command: ["/srv/.venv/bin/python", "-m", "app.cli", "setup"]
+    environment:
+      DATABASE_URL: postgresql://opsledger_app:${APP_DB_PASSWORD}@db:5432/opsledger
+      MIGRATION_DATABASE_URL: postgresql://opsledger_migrator:${MIGRATION_DB_PASSWORD}@db:5432/opsledger
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build: ./apps/api
     environment:
       DATABASE_URL: postgresql://opsledger_app:${APP_DB_PASSWORD}@db:5432/opsledger
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      CAPABILITY_SECRET: ${CAPABILITY_SECRET:-}
     ports:
       - "127.0.0.1:8200:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
 
   web:
     build:

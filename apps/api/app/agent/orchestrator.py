@@ -329,6 +329,15 @@ class Agent:
             self._run_tool(turn, "lookup_order", {})
             if not turn.lookup or not turn.lookup.order:
                 return "I can't find that order on your account."
+            unknown = [r for r in turn.lookup.order.refunds if r.status == "PENDING_RECONCILIATION"]
+            if unknown:  # never let an unanswered request read as a failure
+                cancelled = any(r.reason == "CANCELLATION" for r in unknown)
+                turn.citations = (("POL-08-2.2",) if cancelled else ()) + ("POL-09-2.2",)
+                return (
+                    f"{status_reply(turn.lookup.order)} The refund is still being confirmed with "
+                    "the payment provider. It has not failed, and it will not be sent twice. "
+                    f"[{', '.join(turn.citations)}]"
+                )
             return status_reply(turn.lookup.order)
 
         wants_refund = intent.kind == IntentKind.REFUND_REQUEST or asked or intent.order_number

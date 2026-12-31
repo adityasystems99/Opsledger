@@ -16,3 +16,5 @@ class Settings(BaseSettings):
     # everyone out.
     session_secret: SecretStr | None = None
     cookie_secure: bool = False
+    # Reverse proxies in front of the API, to find the visitor's address for rate limits.
+    proxy_hops: int = 1

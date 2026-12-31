@@ -1,0 +1,21 @@
+# Render blueprint for the API. The web app is deployed separately (docs/deployment.md).
+services:
+  - type: web
+    name: opsledger-api
+    runtime: docker
+    plan: free
+    rootDir: apps/api
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL # the runtime role only; never the migration owner
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CAPABILITY_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: PROXY_HOPS
+        value: "2" # Vercel, then Render

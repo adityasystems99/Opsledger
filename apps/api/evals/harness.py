@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,16 +13,16 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.agent.offline import OfflineBrain
 from app.db.base import utcnow
 from app.db.models import EvaluationResult, EvaluationRun
 from app.domain.enums import EvalCaseStatus, EvalGroup, EvalMode, EvalRunStatus
 from evals.checks import CHECKS, CheckFailed, Context
 from evals.model import GROUP_TITLES, AssertionResult, CaseResult, EvalCase
+from evals.scenarios import EndToEnd, build_runners
 
-# End-to-end behaviour per case id. Empty until the features exist (Phases 4 and 5); a
-# mandatory case can only be PASSED by a runner registered here.
-EndToEnd = Callable[[Context, EvalCase], Sequence[AssertionResult]]
-END_TO_END: Mapping[str, EndToEnd] = {}
+# A mandatory case can only be PASSED by a runner registered here.
+END_TO_END: Mapping[str, EndToEnd] = build_runners(OfflineBrain)
 
 
 def run_case(
@@ -31,7 +31,11 @@ def run_case(
     *,
     runners: Mapping[str, EndToEnd] | None = None,
 ) -> CaseResult:
-    """Run preconditions and, if possible, the end-to-end behaviour. Always rolls back."""
+    """Run preconditions and, if possible, the end-to-end behaviour.
+
+    Preconditions are rolled back. A runner commits, in a workspace of its own, so
+    ``factory`` must point at a throwaway database.
+    """
     runners = END_TO_END if runners is None else runners
     started = time.perf_counter()
     assertions: list[AssertionResult] = []
@@ -59,7 +63,8 @@ def run_case(
                 elif runner is None:
                     pending = "no end-to-end runner registered"
                 else:
-                    assertions.extend(runner(context, case))
+                    session.rollback()
+                    assertions.extend(runner(factory, case))
         except Exception as exc:  # a broken case must be reported, not stop the run
             error = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
         finally:
@@ -136,11 +141,12 @@ def build_report(
     started: datetime,
     finished: datetime,
     settings: dict[str, Any],
+    mode: EvalMode = EvalMode.DETERMINISTIC,
 ) -> dict[str, Any]:
     commit, dirty = git_state(Path(__file__).parent)
     return {
         "generated_by": "python -m evals.run",
-        "mode": EvalMode.DETERMINISTIC.value,
+        "mode": mode.value,
         "git_commit": commit,
         "uncommitted_changes": dirty,
         "started_at": started.isoformat(),
@@ -167,7 +173,12 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"- Commit: `{report['git_commit']}`"
         + (" (with uncommitted changes)" if report["uncommitted_changes"] else ""),
-        f"- Mode: {report['mode']} (no language model is called)",
+        f"- Mode: {report['mode']}"
+        + (
+            " (no language model is called: the offline rule-based interpreter)"
+            if report["mode"] == EvalMode.DETERMINISTIC.value
+            else f" (model {report['settings'].get('brain')})"
+        ),
         f"- Started: {report['started_at']}",
         f"- Seed: {report['settings'].get('seed_version')} "
         f"(`{str(report['settings'].get('seed_checksum'))[:12]}`)",
@@ -227,13 +238,14 @@ def record_run(
     started: datetime,
     settings: dict[str, Any],
     report_path: str,
+    mode: EvalMode = EvalMode.DETERMINISTIC,
 ) -> EvaluationRun:
     """Store one suite run in ``evaluation_runs`` / ``evaluation_results``."""
     s = summarise(results)
     commit, _ = git_state(Path(__file__).parent)
     run = EvaluationRun(
         suite=suite,
-        mode=EvalMode.DETERMINISTIC.value,
+        mode=mode.value,
         status=EvalRunStatus.COMPLETED.value,
         git_commit=commit,
         started_at=started,

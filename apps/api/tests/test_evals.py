@@ -1,4 +1,4 @@
-"""The evaluation harness must never report success for behaviour that does not exist."""
+"""The evaluation harness must never report success for behaviour that was not executed."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.base import utcnow
-from app.db.models import EvaluationResult
-from app.db.session import make_session_factory
+from app.db.models import EvaluationResult, Workspace
+from app.db.session import make_session_factory, session_scope
 from app.domain.enums import EvalCaseStatus, EvalGroup
-from evals.checks import CHECKS, Context
+from evals.checks import CHECKS
 from evals.harness import (
     END_TO_END,
     build_report,
@@ -33,7 +33,9 @@ from evals.model import (
     load_cases,
     validate_mandatory,
 )
+from tests.test_execution import factory as execution_factory
 
+__all__ = ["execution_factory"]
 MANDATORY = load_cases(CASES_DIR / "mandatory.yaml")
 FOUNDATION = load_cases(CASES_DIR / "foundation.yaml")
 
@@ -62,17 +64,26 @@ def test_every_referenced_check_exists() -> None:
             assert spec.check in CHECKS, f"{case.id}: {spec.check}"
 
 
-def test_unbuilt_features_are_not_claimed_as_implemented() -> None:
-    for capability in (
-        Capability.RULES_ENGINE,
-        Capability.APPROVAL,
-        Capability.REFUND_EXECUTION,
-        Capability.CHAOS_SIMULATOR,
-        Capability.AGENT,
-        Capability.CITATION_VALIDATION,
-    ):
-        assert capability not in IMPLEMENTED
-    assert dict(END_TO_END) == {}
+def test_every_mandatory_case_has_a_runner_and_its_capabilities() -> None:
+    assert set(END_TO_END) == {case.id for case in MANDATORY}
+    assert all(not case.missing_capabilities for case in MANDATORY)
+    assert set(Capability) == IMPLEMENTED
+
+
+@pytest.mark.integration
+def test_mandatory_cases_pass_end_to_end(execution_factory: sessionmaker[Session]) -> None:
+    with session_scope(execution_factory) as session:  # the eval template has chaos off
+        session.scalars(select(Workspace)).one().chaos_enabled = False
+    results = [run_case(c, execution_factory) for c in MANDATORY]
+    failed = {
+        r.case_id: r.error or [a.detail for a in r.assertions if not a.passed]
+        for r in results
+        if r.status != EvalCaseStatus.PASSED
+    }
+    assert failed == {}
+    # Preconditions alone never pass a case: each runner added its own assertions.
+    for case, result in zip(MANDATORY, results, strict=True):
+        assert len(result.assertions) > len(case.preconditions)
 
 
 @pytest.mark.integration
@@ -80,7 +91,7 @@ def test_unbuilt_features_are_not_claimed_as_implemented() -> None:
 def test_mandatory_preconditions_hold_and_case_stays_pending(
     case: EvalCase, factory: sessionmaker[Session]
 ) -> None:
-    result = run_case(case, factory)
+    result = run_case(case, factory, runners={})
     assert result.error is None
     assert [a.detail for a in result.assertions if not a.passed] == []
     assert result.status == EvalCaseStatus.PENDING_IMPLEMENTATION
@@ -118,9 +129,11 @@ def test_a_crashing_check_is_an_error_not_a_pass(factory: sessionmaker[Session])
 
 @pytest.mark.integration
 def test_a_runner_cannot_run_while_capabilities_are_missing(
-    factory: sessionmaker[Session],
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def optimistic(_: Context, __: EvalCase) -> Sequence[AssertionResult]:
+    monkeypatch.setattr("evals.model.IMPLEMENTED", IMPLEMENTED - {Capability.AGENT})
+
+    def optimistic(_: sessionmaker[Session], __: EvalCase) -> Sequence[AssertionResult]:
         return [AssertionResult(check="fake", passed=True, detail="claims success")]
 
     result = run_case(MANDATORY[0], factory, runners={MANDATORY[0].id: optimistic})
@@ -132,7 +145,7 @@ def test_a_runner_cannot_run_while_capabilities_are_missing(
 def test_report_states_that_nothing_was_measured(
     factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
-    results = [run_case(c, factory) for c in MANDATORY]
+    results = [run_case(c, factory, runners={}) for c in MANDATORY]
     summary = summarise(results)
     assert (summary.passed, summary.pending, summary.pass_rate) == (0, 15, None)
     report = build_report({"mandatory": results}, started=utcnow(), finished=utcnow(), settings={})

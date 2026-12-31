@@ -91,7 +91,7 @@ class Services:
             settings.session_secret.get_secret_value() if settings.session_secret else None,
             secure=settings.cookie_secure,
         )
-        self.limiter = RateLimiter()
+        self.limiter = RateLimiter(settings.proxy_hops)
         self._factory: sessionmaker[Session] | None = None
         key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else ""
         self.groq_key = key.strip()
