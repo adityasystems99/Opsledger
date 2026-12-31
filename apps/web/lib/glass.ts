@@ -14,10 +14,11 @@ void main() {
   float rim = smoothstep(0.022, 0.0, abs(r - 0.15)) * 0.14;
   vec2 bent = uv - d * inside * 0.6;
   float wave = sin((bent.x + bent.y * 0.6) * 9.0 + scroll * 0.004 + sin(bent.y * 5.0));
-  float band = pow(0.5 + 0.5 * wave, 8.0) * 0.04;
+  float band = pow(0.5 + 0.5 * wave, 8.0) * 0.015;
   float glow = inside * 0.05 + band;
-  vec3 colour = vec3(1.0, 0.86, 0.62) * glow + vec3(1.0, 0.97, 0.9) * rim;
-  gl_FragColor = vec4(colour, clamp(rim + glow, 0.0, 0.4));
+  float alpha = clamp(rim + glow, 0.0, 0.4);
+  // Brand red, premultiplied: it reads on white and on charcoal alike.
+  gl_FragColor = vec4(vec3(0.706, 0.137, 0.094) * alpha, alpha);
 }`;
 
 /** Returns null when WebGL cannot be used, so the caller keeps the CSS fallback. */

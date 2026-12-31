@@ -13,7 +13,7 @@ function stepLabel(step: unknown): string {
   return tool ? `${label}: ${tool}` : label;
 }
 
-const raw = "mt-1 overflow-x-auto rounded-lg bg-night p-3 text-xs text-white/85";
+const raw = "mt-1 overflow-x-auto rounded-lg bg-charcoal p-3 text-xs text-white/85";
 
 export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
   const [trace, setTrace] = useState<Trace | null>(null);
@@ -95,7 +95,7 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
                   aria-hidden="true"
                   className={cx(
                     "absolute -left-[1.36rem] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-surface",
-                    event.error ? "bg-danger" : "bg-brand",
+                    event.error ? "bg-danger" : "bg-ink",
                   )}
                 />
                 <p className="flex flex-wrap items-center gap-2">

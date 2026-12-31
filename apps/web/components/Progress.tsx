@@ -52,10 +52,10 @@ export function CaseProgress({ item, decision }: { item: Case; decision?: string
                 aria-hidden="true"
                 className={cx(
                   "block h-1.5 rounded-full",
-                  done && "bg-brand",
+                  done && "bg-ink",
                   current && !stopped && "bg-warning",
                   stopped && "bg-danger",
-                  !done && !current && "bg-sunken",
+                  !done && !current && "bg-line",
                 )}
               />
               <span
@@ -64,7 +64,7 @@ export function CaseProgress({ item, decision }: { item: Case; decision?: string
                   done || current ? "text-ink" : "text-muted",
                 )}
               >
-                {done && <Icon name="check" className="h-3 w-3 text-brand" />}
+                {done && <Icon name="check" className="h-3 w-3 text-ink" />}
                 <span>{name}</span>
               </span>
             </li>

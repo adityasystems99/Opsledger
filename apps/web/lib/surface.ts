@@ -1,4 +1,4 @@
-export type Surface = "sand" | "olive" | "terracotta";
+export type Surface = "white" | "grey" | "charcoal";
 
 export type SurfaceBox = { top: number; bottom: number; surface: Surface };
 

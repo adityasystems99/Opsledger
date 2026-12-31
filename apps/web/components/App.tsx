@@ -41,9 +41,9 @@ function Header({ config }: { config: Config | null }) {
     config?.backup_model && `Backup model: ${config.backup_model}`,
   ];
   return (
-    <header className="bg-night-glow text-white">
+    <header className="on-charcoal border-b-4 border-brand bg-charcoal text-white">
       <div className="mx-auto max-w-7xl px-4 py-8">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan">Resolution workspace</p>
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-line">Resolution workspace</p>
         <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
           Live platform
         </h1>
@@ -58,7 +58,7 @@ function Header({ config }: { config: Config | null }) {
           ))}
         </ul>
         {config && !config.live_model && (
-          <p className="mt-3 max-w-2xl rounded-xl bg-warning-soft p-3 text-sm text-warning">
+          <p className="mt-3 max-w-2xl rounded-xl bg-warning-soft p-3 text-sm text-warning-strong">
             No language-model key is configured: replies come from the built-in rule-based
             interpreter ({config.model}). Eligibility, approval and execution work the same way.
           </p>
@@ -277,7 +277,7 @@ export function App() {
                 }
                 className={cx(
                   "rounded-lg px-3 py-1.5 font-semibold transition-colors",
-                  role === value ? "bg-surface text-brand shadow-sm" : "text-muted hover:text-ink",
+                  role === value ? "bg-surface text-brand shadow-sm" : "text-ink/70 hover:text-ink",
                 )}
               >
                 {label}
@@ -311,7 +311,7 @@ export function App() {
             />
             <span
               aria-hidden="true"
-              className="relative h-5 w-9 rounded-full bg-muted/70 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-warning peer-checked:after:translate-x-4 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand"
+              className="relative h-5 w-9 rounded-full bg-muted transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-warning peer-checked:after:translate-x-4 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand"
             />
             <span className="font-semibold">Chaos mode</span>
             <span className="text-muted">scripted provider failures</span>
@@ -429,8 +429,8 @@ export function App() {
       {/* Always present, so that screen readers announce what appears inside it. */}
       <div role="status" className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)]">
         {notice && (
-          <div className="rise flex items-center gap-3 rounded-xl bg-night px-4 py-3 text-sm font-semibold text-white shadow-pop">
-            <Icon name="info" className="h-4 w-4 text-cyan" />
+          <div className="rise flex items-center gap-3 rounded-xl on-charcoal bg-charcoal px-4 py-3 text-sm font-semibold text-white shadow-pop">
+            <Icon name="info" className="h-4 w-4 text-brand-line" />
             <span>{notice}</span>
             <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
               <Icon name="close" />

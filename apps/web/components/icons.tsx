@@ -43,15 +43,9 @@ export function Icon({ name, className = "h-4 w-4" }: { name: IconName; classNam
 export function Logo({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 32 32" className={`shrink-0 ${className}`}>
-      <defs>
-        <linearGradient id="ol-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#4f46e5" />
-          <stop offset="1" stopColor="#7c3aed" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#ol-mark)" />
-      <path d="M9 10h14M9 15h8" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="m11 21.5 3.5 3L23 16" fill="none" stroke="#67e8f9" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <rect width="32" height="32" rx="9" fill="var(--color-brand)" />
+      <path d="M9 10h14M9 15h8" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="m11 21.5 3.5 3L23 16" fill="none" stroke="var(--color-brand-line)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -137,7 +137,7 @@ export function Ledger() {
             ]}
           />
           {data.role === "CUSTOMER" ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-card bg-brand-soft p-4 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-canvas p-4 text-sm">
               <Icon name="lock" className="h-5 w-5 text-brand" />
               <span className="flex-1">
                 You are a customer, so only your own orders and refunds are listed.

@@ -27,7 +27,7 @@ export function Flow() {
               className={`h-full w-full rounded-xl border p-3 text-left text-sm font-semibold transition ${active === index ? "border-brand bg-brand text-white shadow-pop" : "border-line bg-surface hover:border-brand"}`}
             >
               <span
-                className={`mb-2 flex h-6 w-6 items-center justify-center rounded-full text-xs ${active === index ? "bg-white text-brand" : index < active ? "bg-brand-soft text-brand" : "bg-sunken text-muted"}`}
+                className={`mb-2 flex h-6 w-6 items-center justify-center rounded-full text-xs ${active === index ? "bg-white text-brand" : index < active ? "bg-brand-soft text-brand" : "bg-sunken text-ink/70"}`}
               >
                 {index + 1}
               </span>

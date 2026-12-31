@@ -44,7 +44,7 @@ function DataTable<T>({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={rowKey(row)} className="border-t border-line transition-colors hover:bg-brand-soft/60">
+            <tr key={rowKey(row)} className="border-t border-line transition-colors hover:bg-canvas">
               {columns.map((column) => (
                 <td
                   key={column.head}
@@ -225,7 +225,7 @@ export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: stri
             onClick={() => setTab(name)}
             className={cx(
               "rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors",
-              tab === name ? "bg-surface text-brand shadow-sm" : "text-muted hover:text-ink",
+              tab === name ? "bg-surface text-brand shadow-sm" : "text-ink/70 hover:text-ink",
             )}
           >
             {TAB_LABELS[name]}{" "}

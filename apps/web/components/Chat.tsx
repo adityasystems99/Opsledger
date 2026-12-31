@@ -82,7 +82,7 @@ export function Chat({
           line.author === "you" ? (
             <li
               key={index}
-              className="rise ml-10 rounded-2xl rounded-br-md bg-brand p-3 text-sm text-white"
+              className="rise ml-10 rounded-2xl rounded-br-md bg-ink p-3 text-sm text-white"
             >
               <p className="whitespace-pre-wrap">{line.text}</p>
             </li>

@@ -75,7 +75,7 @@ export function Showcase() {
   }, []);
 
   return (
-    <section ref={root} aria-label="Capabilities" data-surface="terracotta" className="overflow-clip py-16 lg:motion-safe:min-h-[calc(100dvh-4.0625rem)]">
+    <section ref={root} aria-label="Capabilities" data-surface="charcoal" className="overflow-clip py-16 lg:motion-safe:min-h-[calc(100dvh-4.0625rem)]">
       <div className="mx-auto max-w-7xl px-4">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-(--mark)">What is protected</p>
         <h2 className="display-lg mb-8 mt-1 font-display font-extrabold tracking-tight">
@@ -85,7 +85,7 @@ export function Showcase() {
           {PANELS.map((panel, index) => (
             <article
               key={panel.title}
-              className="paper flex shrink-0 flex-col rounded-card border border-line bg-canvas p-7 transition hover:border-brand hover:shadow-pop lg:motion-safe:w-[30rem]"
+              className="paper flex shrink-0 flex-col rounded-card border border-line bg-surface p-7 transition hover:border-brand hover:shadow-pop lg:motion-safe:w-[30rem]"
             >
               <p className="flex items-center gap-3 text-sm font-bold text-brand">
                 <span className="rounded-xl bg-brand p-2.5 text-white">

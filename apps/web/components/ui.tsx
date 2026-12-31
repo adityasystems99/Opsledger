@@ -15,10 +15,10 @@ export const field =
 
 export const TONE_CLASS: Record<Tone, string> = {
   success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
+  warning: "bg-warning-soft text-warning-strong",
   danger: "bg-danger-soft text-danger",
-  info: "bg-info-soft text-info",
-  neutral: "bg-sunken text-muted",
+  info: "bg-surface text-ink ring-1 ring-inset ring-line",
+  neutral: "bg-sunken text-ink/75",
 };
 
 export function Panel({
@@ -116,7 +116,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry: ()
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-card bg-danger-soft p-4 text-sm text-danger"
+      className="flex flex-wrap items-center gap-3 rounded-card border border-brand-line bg-danger-soft p-4 text-sm text-danger"
     >
       <Icon name="alert" className="h-5 w-5" />
       <span className="flex-1">{message}</span>
@@ -128,7 +128,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry: ()
 }
 
 export function Skeleton({ className }: { className: string }) {
-  return <div aria-hidden="true" className={cx("animate-pulse rounded-card bg-sunken", className)} />;
+  return <div aria-hidden="true" className={cx("animate-pulse rounded-card bg-line/70", className)} />;
 }
 
 /** Policy files are hard-wrapped; join the lines and keep the paragraphs. */

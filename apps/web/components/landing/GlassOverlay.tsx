@@ -27,7 +27,7 @@ export function GlassOverlay() {
       frame = 0;
       if (!scene) return;
       const { gl } = scene;
-      const ratio = Math.min(window.devicePixelRatio, 1.5);
+      const ratio = Math.min(window.devicePixelRatio, 1);
       const width = Math.round(window.innerWidth * ratio);
       const height = Math.round(window.innerHeight * ratio);
       if (canvas.width !== width || canvas.height !== height) {
@@ -45,8 +45,10 @@ export function GlassOverlay() {
     };
     const move = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
-      pointer.x = event.clientX;
-      pointer.y = event.clientY;
+      // The hero object is the pointer's effect up there, so the lens stays out of the way.
+      const away = (event.target as Element).closest("[data-hero]") !== null;
+      pointer.x = away ? -10_000 : event.clientX;
+      pointer.y = away ? -10_000 : event.clientY;
       request();
     };
     const lost = (event: Event) => {
