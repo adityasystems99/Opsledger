@@ -17,7 +17,7 @@ const REFRESH_MS = 4_000;
 export function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [data, setData] = useState<Dashboard | null>(null);
-  const [customer, setCustomer] = useState("C30");
+  const [loaded, setLoaded] = useState(false);
   const [script, setScript] = useState<{ id: number; turns: string[] }>({ id: 0, turns: [] });
   const [caseId, setCaseId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -33,6 +33,8 @@ export function App() {
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) setData(null);
       else setNotice((failure as Error).message);
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -61,28 +63,35 @@ export function App() {
     }
   }
 
+  const customer = data?.customer ?? "C30";
+
   async function become(role: string, ref: string, senior = false, turns: string[] = []) {
-    await api("/api/persona", "POST", { role, customer: ref, senior });
+    // A scenario or another customer starts a new conversation. A change of role does not.
+    const fresh = ref !== customer || turns.length > 0;
+    await api("/api/persona", "POST", { role, customer: ref, senior, fresh });
+    // Read the new identity before changing the script, so the chat remounts once.
+    const next = await api<Dashboard>("/api/dashboard");
     setReviewing(null);
-    // The transcript stays on screen through a role change; a new customer starts a new one.
-    if (ref !== customer || turns.length > 0) {
+    if (fresh) {
+      window.sessionStorage.removeItem(`opsledger.chat.${ref}`);
       setScript((current) => ({ id: current.id + 1, turns }));
     }
-    setCustomer(ref);
+    setData(next);
   }
 
   const start = () =>
     run(async () => {
       await api("/api/session", "POST");
-      setCustomer("C30");
+      window.sessionStorage.clear();
+      setReviewing(null);
       setCaseId(null);
       setScript((current) => ({ id: current.id + 1, turns: [] }));
     });
 
   const header = (
     <header className="space-y-1">
-      <h1 className="text-2xl font-semibold">OpsLedger</h1>
-      <p className="text-sm text-slate-600">
+      <h1 className="font-serif text-4xl">Live platform</h1>
+      <p className="text-sm text-ink/65">
         Complaint resolution where the model understands and explains, rules decide the money,
         and a person approves it. All data is synthetic.
       </p>
@@ -94,6 +103,15 @@ export function App() {
       )}
     </header>
   );
+
+  if (!data && !loaded) {
+    return (
+      <main className="mx-auto max-w-xl space-y-4 p-8">
+        {header}
+        <p role="status">Loading your demo…</p>
+      </main>
+    );
+  }
 
   if (!data) {
     return (
@@ -112,7 +130,7 @@ export function App() {
   return (
     <main className="mx-auto max-w-6xl space-y-4 p-4 md:p-8">
       {header}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-white p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-paper p-3 text-sm">
         <label>
           Acting as{" "}
           <select
@@ -187,7 +205,7 @@ export function App() {
         <button className={secondary} disabled={busy} onClick={start}>
           Reset demo data
         </button>
-        <span className="text-slate-500">Business date {data.business_date}</span>
+        <span className="text-ink/55">Business date {data.business_date}</span>
       </div>
       {notice && (
         <p role="status" className="rounded-md bg-sky-100 p-2 text-sm text-sky-900">
@@ -195,7 +213,7 @@ export function App() {
         </p>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           {reviewer && (
             <Approvals
@@ -209,7 +227,8 @@ export function App() {
             />
           )}
           <Chat
-            key={script.id}
+            key={`${script.id}:${customer}`}
+            storageKey={`opsledger.chat.${customer}`}
             script={script.turns}
             beforeSend={async () => {
               if (reviewer) {

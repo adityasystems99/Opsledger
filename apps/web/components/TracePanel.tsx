@@ -48,8 +48,8 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
             {turn.steps.map((step, index) => (
               <li key={index}>
                 <details>
-                  <summary className="text-slate-600">{stepLabel(step)}</summary>
-                  <pre className="overflow-x-auto rounded bg-slate-100 p-2 text-xs">
+                  <summary className="text-ink/65">{stepLabel(step)}</summary>
+                  <pre className="overflow-x-auto rounded bg-ivory p-2 text-xs">
                     {JSON.stringify(step, null, 2)}
                   </pre>
                 </details>
@@ -61,7 +61,7 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
                   <summary>
                     <code>{tool.name}</code> <Badge value={tool.status} /> {tool.latency_ms ?? 0} ms
                   </summary>
-                  <pre className="overflow-x-auto rounded bg-slate-100 p-2 text-xs">
+                  <pre className="overflow-x-auto rounded bg-ivory p-2 text-xs">
                     {JSON.stringify({ arguments: tool.arguments, result: tool.result }, null, 2)}
                   </pre>
                 </details>

@@ -35,6 +35,9 @@ def test_complaint_to_verified_refund_over_http(client: TestClient) -> None:
     reply = post(client, "/api/chat", {"message": "Return the kettle on ORD-1033."}).json()
     assert (reply["decision"], reply["amount"]) == ("ELIGIBLE", "1433.82")
     quote = reply["quote_id"]
+    assert reply["quote"]["amount"] == "1433.82" and reply["quote"]["lines"]
+    cited = client.get("/api/clauses", params={"ids": ",".join(reply["citations"])}).json()
+    assert [c["id"] for c in cited] == sorted(reply["citations"])
 
     # The customer cannot approve their own refund.
     denied = post(client, f"/api/approvals/{quote}", {"approve": True, "reason": "please"})

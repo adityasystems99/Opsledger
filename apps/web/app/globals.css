@@ -1,1 +1,43 @@
 @import "tailwindcss";
+
+@theme {
+  --color-ivory: #f7f3ea;
+  --color-paper: #fffdf8;
+  --color-ink: #1f1b17;
+  --color-rust: #a94a25;
+  --color-line: #ddd3c1;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+body {
+  @apply bg-ivory text-ink antialiased;
+}
+:focus-visible {
+  outline: 2px solid var(--color-rust);
+  outline-offset: 2px;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.rise {
+  animation: rise 0.4s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

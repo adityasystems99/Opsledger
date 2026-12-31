@@ -31,6 +31,7 @@ export type Refund = {
   executed: string;
   transaction_state: string | null;
   attempts: number;
+  reconciliation: string | null;
   provider_reference: string | null;
   requested_at: string;
 };
@@ -51,13 +52,15 @@ export type Quote = {
   requires_cancellation: boolean;
 };
 
+export type Clause = { id: string; heading: string; content: string };
+
 export type Approval = {
   quote_id: string;
   number: string;
   amount: string;
   expires_at: string;
   quote: Quote;
-  clauses: { id: string; heading: string; content: string }[];
+  clauses: Clause[];
   security_flags: string[];
 };
 
@@ -85,6 +88,7 @@ export type Dashboard = {
   senior: boolean;
   business_date: string;
   chaos_enabled: boolean;
+  customer?: string;
   orders: Order[];
   refunds: Refund[];
   claims: Claim[];
@@ -127,6 +131,7 @@ export type Trace = {
 };
 
 export type ChatReply = {
+  quote: Quote | null;
   reply: string;
   case_id: string;
   case_state: string;

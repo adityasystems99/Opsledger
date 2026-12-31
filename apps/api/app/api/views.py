@@ -94,6 +94,7 @@ def _refunds(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
             "executed": str(request.executed_amount),
             "transaction_state": txn.state if txn else None,
             "attempts": txn.attempt_count if txn else 0,
+            "reconciliation": txn.reconciliation_status if txn else None,
             "provider_reference": txn.provider_reference if txn else None,
             "requested_at": request.requested_at.isoformat(),
         }
@@ -205,6 +206,12 @@ def dashboard(session: Session, viewer: Viewer) -> dict[str, Any]:
             for c in session.scalars(cases.order_by(ComplaintCase.opened_at.desc()).limit(30))
         ],
     }
+    if viewer.account_id:  # which demo customer the conversation belongs to
+        data["customer"] = session.scalar(
+            select(Customer.customer_ref)
+            .join(CustomerAccount, CustomerAccount.customer_id == Customer.id)
+            .where(CustomerAccount.id == viewer.account_id)
+        )
     if reviewer:
         data["approvals"] = _approvals(session, viewer)
         data["security_events"] = [

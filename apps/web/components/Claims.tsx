@@ -64,7 +64,7 @@ function ClaimRow({
       <p>
         {claim.order_number}: {claim.claimed_quantity} x {claim.item} claimed damaged
       </p>
-      <p className="text-slate-500">&ldquo;{claim.description}&rdquo;</p>
+      <p className="text-ink/55">&ldquo;{claim.description}&rdquo;</p>
       {claim.evidence.map((item, index) => (
         <p key={index}>
           {item.type}: {item.description}

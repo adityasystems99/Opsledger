@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,6 +19,7 @@ from app.api.auth import RateLimiter, Sessions, Viewer, require_csrf
 from app.config import Settings
 from app.db.base import utcnow
 from app.db.models import (
+    ApprovalRequest,
     ClaimEvidence,
     Customer,
     CustomerAccount,
@@ -29,6 +30,7 @@ from app.db.models import (
 from app.db.session import make_engine, make_session_factory, session_scope
 from app.domain.enums import ChaosScenario, EvidenceType, WorkspaceKind
 from app.seed import catalog
+from app.tools.quotes import stored_document
 from app.transactions.approval import ApprovalError, Reviewer, decide
 from app.transactions.assessment import add_evidence, assess_claim
 from app.transactions.executor import CapabilityRejected, redeem
@@ -67,6 +69,7 @@ class Persona(_Body):
     role: str = Field(pattern="^(CUSTOMER|REVIEWER)$")
     customer: str | None = Field(default=None, pattern=r"^C\d{2}$")
     senior: bool = False
+    fresh: bool = False  # start a new conversation even for the same customer
 
 
 class ChatIn(_Body):
@@ -172,7 +175,8 @@ def build_router(services: Services) -> APIRouter:
         else:
             with services.factory() as session:
                 account = account_of(session, workspace_id, persona.customer or "C30")
-            if previous and previous.account_id == account and previous.session_id:
+            reuse = previous and previous.account_id == account and not persona.fresh
+            if reuse and previous and previous.session_id:
                 conversation = previous.session_id  # pick up where this customer left off
             else:
                 conversation = start_session(services.factory, workspace_id, account)
@@ -224,7 +228,17 @@ def build_router(services: Services) -> APIRouter:
         fallback = OfflineBrain if services.groq_key else None
         agent = Agent(services.factory, services.brain, fallback)
         result = agent.handle(who.session_id, body.message)
+        quote = None
+        if result.quote_id:
+            with services.factory() as session:
+                approval = session.scalars(
+                    select(ApprovalRequest).where(
+                        ApprovalRequest.refund_request_id == result.quote_id
+                    )
+                ).one()
+                quote = stored_document(session, approval)
         return {
+            "quote": quote,
             "reply": result.reply,
             "case_id": str(result.case_id),
             "case_state": result.case_state,
@@ -233,6 +247,14 @@ def build_router(services: Services) -> APIRouter:
             "amount": result.amount,
             "citations": list(result.citations),
         }
+
+    @router.get("/clauses")
+    def clauses(
+        ids: str = Query(max_length=400), who: Viewer = Depends(viewer)
+    ) -> list[dict[str, str]]:
+        """The text behind cited clause ids."""
+        with services.factory() as session:
+            return views._clauses(session, ids.split(",")[:20])
 
     @router.get("/dashboard")
     def dashboard(who: Viewer = Depends(viewer)) -> dict[str, Any]:

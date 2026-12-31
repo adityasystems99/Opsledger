@@ -21,6 +21,19 @@ complaint -> intent extraction (model) -> policy retrieval with citations -> loo
 React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`), with a rule-based interpreter when no
 model is available. `apps/api` is the backend, `apps/web` the frontend.
 
+## The web app
+
+| Route | What it shows |
+|---|---|
+| `/` | Overview: the workflow step by step, five capability panels, principles and safeguards |
+| `/app` | The live platform: chat with the server's calculation and clause text, scenarios, Chaos Mode, approval popup, claims, execution trace, records |
+| `/ledger` | Orders, refunds, transaction and reconciliation states, audit trail and integrity checks |
+
+Every figure on `/app` and `/ledger` comes from the API; the browser computes no refund and
+shows no success the server has not returned. The overview's animation is optional: without
+WebGL only the glass overlay is missing, and with reduced motion there is no pinned
+scrolling or pointer effect. A chat transcript survives moving between pages in the same tab.
+
 ## The three tools
 
 The model is given these and nothing else. Identity, order number, reason and every amount
@@ -59,7 +72,7 @@ with rank fusion is implemented as an optional operator feature (see below).
 
 ## Demonstration (about five minutes)
 
-Open the web app and choose **Start a private demo**. Each visitor gets their own copy of the data.
+Open the web app, choose **OPEN LIVE PLATFORM**, then **Start a private demo**. Each visitor gets their own copy of the data.
 
 1. **Missing order number, approval.** Scenario "Return a kettle": send both lines, note the quote and cited clauses, choose *Switch to reviewer*, open *Review*, give a reason, *Approve and execute*.
 2. **Provider failures.** Scenario "Chaos: provider returns 503 twice": approve it and read *Money movement* in the trace: two 503s, one payment.
@@ -92,6 +105,7 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | `POST /api/persona` | session | act as a customer or a reviewer |
 | `POST /api/chat` | customer | one complaint message (up to 1000 characters) |
 | `GET /api/dashboard` | session | orders, refunds, cases; for reviewers also approvals, audit |
+| `GET /api/clauses?ids=…` | session | text of up to 20 cited clauses |
 | `GET /api/cases/{id}/trace` | session | model and tool steps, tokens, latency, money events |
 | `POST /api/approvals/{quote_id}` | reviewer | approve or reject, with a reason |
 | `POST /api/claims/{id}/evidence` | customer | attach an evidence description |
