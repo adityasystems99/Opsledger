@@ -204,7 +204,8 @@ export function TestOrder() {
 
             {selected ? (
               <RefundJourney
-                key={`${customer}:${selected}`}
+                // By order only: the customer name arrives a moment later, and must not reset it.
+                key={selected}
                 orderNumber={selected}
                 customer={customer}
                 firstReason={chaos?.[2]}

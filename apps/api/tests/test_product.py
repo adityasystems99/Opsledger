@@ -177,6 +177,18 @@ def test_the_screen_can_answer_what_the_rules_ask(client: TestClient) -> None:
     assert reply["quote_id"] and reply["amount"] == decided["amount"]
 
 
+def test_cash_on_delivery_collects_nothing_until_it_arrives(client: TestClient) -> None:
+    start(client)
+    become(client)
+    waiting = new_order(client, payment_method="CASH_ON_DELIVERY", delivery="NOT_DISPATCHED")
+    assert client.get(f"/api/orders/{waiting}").json()["payment"] is None
+    path = f"/api/orders/{waiting}/eligibility-preview"
+    decided = post(client, path, {"reason": "CANCELLATION"}).json()
+    assert decided["decision"] == "INELIGIBLE" and float(decided["amount"]) == 0
+    arrived = new_order(client, payment_method="CASH_ON_DELIVERY")
+    assert client.get(f"/api/orders/{arrived}").json()["payment"]["status"] == "CAPTURED"
+
+
 def request_refund(client: TestClient, number: str, reason: str = "CHANGE_OF_MIND") -> Any:
     response = post(client, f"/api/test-orders/{number}/refund-request", {"reason": reason})
     assert response.status_code == 200, response.text

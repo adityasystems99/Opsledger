@@ -74,7 +74,7 @@ export function RefundJourney({
   const persona = (role: "CUSTOMER" | "REVIEWER", senior = false) =>
     api("/api/persona", "POST", { role, customer, senior });
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, tellPage = true) {
     setBusy(true);
     setError(null);
     try {
@@ -84,7 +84,7 @@ export function RefundJourney({
     } finally {
       setBusy(false);
       load();
-      onChanged();
+      if (tellPage) onChanged();
     }
   }
 
@@ -115,7 +115,8 @@ export function RefundJourney({
       }
       setReview(found);
       setReviewOpen(found.quote_id);
-    });
+      // The page is not told: it would see a reviewer and replace this panel, pop-up and all.
+    }, false);
 
   const closeReview = () =>
     void run(async () => {

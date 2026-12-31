@@ -314,11 +314,11 @@ def add_order(session: Session, ws: Workspace, spec: OrderSpec) -> None:
     ctx.account_ids[customer.ref] = ctx.wid("account", customer.ref)
     ctx.address_ids[customer.ref] = ctx.wid("address", customer.ref, 1)  # the home address
     ctx.regions[customer.ref] = catalog.CITIES[customer.city][3]
-    _build_order(ctx, spec)
+    _build_order(ctx, spec, cash_on_arrival=True)
     session.flush()
 
 
-def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
+def _build_order(ctx: _Ctx, spec: OrderSpec, *, cash_on_arrival: bool = False) -> None:
     s = ctx.session
     customer = ctx.customers[spec.customer]
     region = ctx.regions[spec.customer]
@@ -426,6 +426,10 @@ def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
             )
         )
     s.flush()
+
+    cash = spec.payment == PaymentMethod.CASH_ON_DELIVERY
+    if cash_on_arrival and cash and delivered_at is None:
+        return  # nothing is collected until the parcel arrives; a new order has no refunds yet
 
     # Payment captured (at delivery for cash on delivery).
     payment_id = ctx.wid("payment", spec.number)
