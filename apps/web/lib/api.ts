@@ -6,6 +6,7 @@ export type Role = "CUSTOMER" | "REVIEWER";
 export type Config = {
   session: boolean;
   model: string;
+  backup_model?: string | null;
   live_model: boolean;
   customers: { ref: string; name: string; tier: string }[];
   presets: { title: string; customer: string; turns: string[] }[];

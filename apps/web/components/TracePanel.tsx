@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 
 import { api, type Trace } from "@/lib/api";
+import { humanize } from "@/lib/format";
 
-import { Badge, Panel } from "./ui";
+import { Badge, Code, Panel, Skeleton, cx } from "./ui";
 
 function stepLabel(step: unknown): string {
   const { step: name, tool } = (step ?? {}) as { step?: string; tool?: string };
-  return [name ?? "step", tool].filter(Boolean).join(": ").replaceAll("_", " ");
+  const label = humanize(name ?? "step");
+  return tool ? `${label}: ${tool}` : label;
 }
+
+const raw = "mt-1 overflow-x-auto rounded-lg bg-night p-3 text-xs text-white/85";
 
 export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
   const [trace, setTrace] = useState<Trace | null>(null);
@@ -32,36 +36,47 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
   }, [caseId, tick]);
 
   return (
-    <Panel title={trace ? `Execution trace · ${trace.number}` : "Execution trace"}>
+    <Panel
+      title={trace ? `Execution trace · ${trace.number}` : "Execution trace"}
+      description="What the agent did, which tools ran, and where money moved."
+    >
       {error && (
-        <p role="alert" className="text-sm text-rose-900">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
+      {!trace && !error && <Skeleton className="h-24" />}
       {trace?.turns.map((turn) => (
-        <details key={turn.turn} className="mb-2 text-sm" open={turn.turn === trace.turns.length}>
-          <summary>
-            Turn {turn.turn} <Badge value={turn.status} /> {turn.model} · {turn.model_calls} model
-            calls · {turn.tokens} tokens · {turn.latency_ms ?? 0} ms
+        <details
+          key={turn.turn}
+          className="mb-2 rounded-xl border border-line bg-canvas p-3 text-sm"
+          open={turn.turn === trace.turns.length}
+        >
+          <summary className="cursor-pointer">
+            <span className="mr-2 font-semibold">Turn {turn.turn}</span>
+            <Badge value={turn.status} />
+            <span className="mt-1 block text-xs text-muted">
+              {turn.model} · {turn.model_calls} model calls · {turn.tokens} tokens ·{" "}
+              {turn.latency_ms ?? 0} ms
+            </span>
           </summary>
-          <ul className="mt-1 space-y-1">
+          <ul className="mt-2 space-y-1.5 border-l border-line pl-3">
             {turn.steps.map((step, index) => (
-              <li key={index}>
+              <li key={`step-${index}`}>
                 <details>
-                  <summary className="text-ink/65">{stepLabel(step)}</summary>
-                  <pre className="overflow-x-auto rounded bg-ivory p-2 text-xs">
-                    {JSON.stringify(step, null, 2)}
-                  </pre>
+                  <summary className="cursor-pointer text-muted">{stepLabel(step)}</summary>
+                  <pre className={raw}>{JSON.stringify(step, null, 2)}</pre>
                 </details>
               </li>
             ))}
             {turn.tools.map((tool, index) => (
-              <li key={index}>
+              <li key={`tool-${index}`}>
                 <details>
-                  <summary>
-                    <code>{tool.name}</code> <Badge value={tool.status} /> {tool.latency_ms ?? 0} ms
+                  <summary className="cursor-pointer">
+                    <Code>{tool.name}</Code> <Badge value={tool.status} />{" "}
+                    <span className="text-xs text-muted">{tool.latency_ms ?? 0} ms</span>
                   </summary>
-                  <pre className="overflow-x-auto rounded bg-ivory p-2 text-xs">
+                  <pre className={raw}>
                     {JSON.stringify({ arguments: tool.arguments, result: tool.result }, null, 2)}
                   </pre>
                 </details>
@@ -72,15 +87,31 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
       ))}
       {trace && trace.money.length > 0 && (
         <>
-          <h3 className="mt-3 mb-1 text-sm font-semibold">Money movement</h3>
-          <ol className="space-y-1 text-sm">
+          <h3 className="mb-2 mt-4 text-sm font-bold">Money movement</h3>
+          <ol className="space-y-3 border-l-2 border-line pl-4 text-sm">
             {trace.money.map((event, index) => (
-              <li key={index}>
-                {event.refund} · {event.event.replaceAll("_", " ")}{" "}
-                {event.to && <Badge value={event.to} />}
-                {event.attempt ? ` attempt ${event.attempt}` : ""}
-                {event.status_code ? ` · HTTP ${event.status_code}` : ""}
-                {event.error ? ` · ${event.error}` : ""}
+              <li key={index} className="relative">
+                <span
+                  aria-hidden="true"
+                  className={cx(
+                    "absolute -left-[1.36rem] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-surface",
+                    event.error ? "bg-danger" : "bg-brand",
+                  )}
+                />
+                <p className="flex flex-wrap items-center gap-2">
+                  <Code>{event.refund}</Code>
+                  <span className="font-semibold">{humanize(event.event)}</span>
+                  {event.to && <Badge value={event.to} />}
+                </p>
+                <p className="text-xs text-muted">
+                  {[
+                    event.attempt ? `attempt ${event.attempt}` : "",
+                    event.status_code ? `HTTP ${event.status_code}` : "",
+                    event.error ?? "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </li>
             ))}
           </ol>

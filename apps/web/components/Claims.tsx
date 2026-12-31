@@ -3,8 +3,9 @@
 import { useState } from "react";
 
 import { api, type Claim, type Role } from "@/lib/api";
+import { humanize } from "@/lib/format";
 
-import { Panel, button, field } from "./ui";
+import { Code, Panel, button, field } from "./ui";
 
 export function Claims({
   role,
@@ -17,7 +18,14 @@ export function Claims({
 }) {
   if (claims.length === 0) return null;
   return (
-    <Panel title="Damage claims waiting for evidence">
+    <Panel
+      title="Damage claims waiting for evidence"
+      description={
+        role === "REVIEWER"
+          ? "Record how many units the evidence supports."
+          : "Describe your photo. This demo takes a description, not a file upload."
+      }
+    >
       <ul className="space-y-3">
         {claims.map((claim) => (
           <ClaimRow key={claim.claim_id} role={role} claim={claim} onChange={onChange} />
@@ -60,17 +68,17 @@ function ClaimRow({
   }
 
   return (
-    <li className="text-sm">
+    <li className="rounded-xl border border-line bg-canvas p-3 text-sm">
       <p>
-        {claim.order_number}: {claim.claimed_quantity} x {claim.item} claimed damaged
+        <Code>{claim.order_number}</Code> · {claim.claimed_quantity} × {claim.item} claimed damaged
       </p>
-      <p className="text-ink/55">&ldquo;{claim.description}&rdquo;</p>
+      <p className="text-muted">&ldquo;{claim.description}&rdquo;</p>
       {claim.evidence.map((item, index) => (
-        <p key={index}>
-          {item.type}: {item.description}
+        <p key={index} className="mt-1 text-xs">
+          <strong>{humanize(item.type)}:</strong> {item.description}
         </p>
       ))}
-      <form onSubmit={submit} className="mt-1 flex flex-wrap gap-2">
+      <form onSubmit={submit} className="mt-2 flex flex-wrap gap-2">
         {reviewer && (
           <input
             aria-label="Units the evidence supports"
@@ -85,7 +93,7 @@ function ClaimRow({
         <input
           aria-label={reviewer ? "Assessment notes" : "Describe your photo"}
           placeholder={reviewer ? "What the evidence shows" : "Describe your photo (demo)"}
-          className={`${field} flex-1`}
+          className={`${field} min-w-48 flex-1`}
           maxLength={300}
           value={text}
           onChange={(event) => setText(event.target.value)}

@@ -6,7 +6,8 @@ import { api, rupees, type ChatReply } from "@/lib/api";
 
 import { Breakdown } from "./Breakdown";
 import { Evidence } from "./Evidence";
-import { Badge, Panel, button, field } from "./ui";
+import { Icon, Logo } from "./icons";
+import { Badge, EmptyState, Panel, button, field, quiet } from "./ui";
 
 type Line = { author: "you" | "agent"; text: string; reply?: ChatReply };
 
@@ -22,12 +23,14 @@ function saved(key: string): Line[] {
 export function Chat({
   storageKey,
   script,
+  who,
   beforeSend,
   onReply,
   onReview,
 }: {
   storageKey: string;
   script: string[];
+  who: string;
   beforeSend: () => Promise<void>;
   onReply: (reply: ChatReply) => void;
   onReview: (quoteId: string) => void;
@@ -66,61 +69,85 @@ export function Chat({
   }
 
   return (
-    <Panel title="Complaint resolution">
-      <ol ref={list} className="mb-3 max-h-[32rem] space-y-2 overflow-y-auto" aria-live="polite">
+    <Panel title="Complaint resolution" description={`Speaking as ${who}`}>
+      <ol ref={list} className="mb-3 max-h-[34rem] min-h-40 space-y-3 overflow-y-auto" aria-live="polite">
         {lines.length === 0 && (
-          <li className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-ink/60">
-            Describe a problem with an order, or pick a test scenario above.
+          <li>
+            <EmptyState icon="chat" title="No messages yet">
+              Describe a problem with an order in your own words, or start a guided scenario above.
+            </EmptyState>
           </li>
         )}
-        {lines.map((line, index) => (
-          <li
-            key={index}
-            className={`rise rounded-xl p-3 text-sm ${line.author === "you" ? "ml-8 bg-ink text-paper" : "mr-4 border border-line bg-ivory"}`}
-          >
-            <p className="whitespace-pre-wrap">{line.text}</p>
-            {line.reply?.quote && (
-              <div className="mt-2">
-                <Breakdown quote={line.reply.quote} />
-              </div>
-            )}
-            {line.reply && line.reply.citations.length > 0 && (
-              <Evidence ids={line.reply.citations} />
-            )}
-            {line.reply && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                <Badge value={line.reply.case_state} />
-                {line.reply.decision && <Badge value={line.reply.decision} />}
-                {line.reply.amount && <strong>{rupees(line.reply.amount)}</strong>}
-                {line.reply.quote_id && (
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() => onReview(line.reply!.quote_id!)}
-                  >
-                    Switch to reviewer to approve
-                  </button>
+        {lines.map((line, index) =>
+          line.author === "you" ? (
+            <li
+              key={index}
+              className="rise ml-10 rounded-2xl rounded-br-md bg-brand p-3 text-sm text-white"
+            >
+              <p className="whitespace-pre-wrap">{line.text}</p>
+            </li>
+          ) : (
+            <li key={index} className="rise mr-4 flex gap-2.5">
+              <Logo className="mt-1 h-7 w-7" />
+              <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-line bg-canvas p-3 text-sm">
+                <p className="whitespace-pre-wrap">{line.text}</p>
+                {line.reply?.quote && (
+                  <div className="mt-3">
+                    <Breakdown quote={line.reply.quote} />
+                  </div>
+                )}
+                {line.reply && line.reply.citations.length > 0 && (
+                  <Evidence ids={line.reply.citations} />
+                )}
+                {line.reply && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    <Badge value={line.reply.case_state} />
+                    {line.reply.decision && <Badge value={line.reply.decision} />}
+                    {line.reply.amount && (
+                      <strong className="text-sm tabular-nums">{rupees(line.reply.amount)}</strong>
+                    )}
+                    {line.reply.quote_id && (
+                      <button
+                        type="button"
+                        className={quiet}
+                        onClick={() => onReview(line.reply!.quote_id!)}
+                      >
+                        Switch to reviewer to approve
+                        <Icon name="arrow" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </li>
-        ))}
+            </li>
+          ),
+        )}
         {busy && (
-          <li role="status" className="mr-4 flex items-center gap-2 rounded-xl border border-line bg-ivory p-3 text-sm text-ink/60">
-            <span aria-hidden="true" className="h-2 w-2 animate-ping rounded-full bg-rust" />
+          <li role="status" className="mr-4 flex items-center gap-2.5 text-sm text-muted">
+            <Logo className="h-7 w-7" />
+            <span aria-hidden="true" className="flex gap-1">
+              {[0, 150, 300].map((delay) => (
+                <span
+                  key={delay}
+                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand"
+                  style={{ animationDelay: `${delay}ms` }}
+                />
+              ))}
+            </span>
             Checking the order and policies…
           </li>
         )}
       </ol>
       {error && (
-        <p role="alert" className="mb-2 rounded-md bg-rose-100 p-2 text-sm text-rose-900">
+        <p role="alert" className="mb-2 rounded-xl bg-danger-soft p-3 text-sm text-danger">
           {error}
         </p>
       )}
       <form onSubmit={send} className="flex gap-2">
         <input
           aria-label="Your message"
-          className={`${field} flex-1`}
+          placeholder="Describe a problem with an order…"
+          className={`${field} min-w-0 flex-1`}
           maxLength={1000}
           value={text}
           onChange={(event) => setText(event.target.value)}

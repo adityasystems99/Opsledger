@@ -8,32 +8,34 @@ export function Breakdown({ quote }: { quote: Quote }) {
     ["Restocking fee", quote.restocking_fee, "−"],
   ] as const;
   return (
-    <table className="w-full text-sm">
-      <tbody>
-        {quote.lines.map((line) => (
-          <tr key={line.line_number} className="border-b border-line">
-            <td className="py-1">
-              {line.quantity} x {line.name}
-            </td>
-            <td className="text-right">{rupees(line.amount)}</td>
-          </tr>
-        ))}
-        {fees
-          .filter(([, amount]) => Number(amount) !== 0)
-          .map(([label, amount, sign]) => (
-            <tr key={label} className="border-b border-line">
-              <td className="py-1">{label}</td>
-              <td className="text-right">
-                {sign}
-                {rupees(amount)}
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <table className="w-full text-sm">
+        <tbody className="tabular-nums">
+          {quote.lines.map((line) => (
+            <tr key={line.line_number} className="border-b border-line">
+              <td className="px-3 py-2">
+                {line.quantity} × {line.name}
               </td>
+              <td className="px-3 py-2 text-right">{rupees(line.amount)}</td>
             </tr>
           ))}
-        <tr className="font-semibold">
-          <td className="py-1">Total (computed by the rules engine)</td>
-          <td className="text-right">{rupees(quote.amount)}</td>
-        </tr>
-      </tbody>
-    </table>
+          {fees
+            .filter(([, amount]) => Number(amount) !== 0)
+            .map(([label, amount, sign]) => (
+              <tr key={label} className="border-b border-line text-muted">
+                <td className="px-3 py-2">{label}</td>
+                <td className="px-3 py-2 text-right">
+                  {sign}
+                  {rupees(amount)}
+                </td>
+              </tr>
+            ))}
+          <tr className="bg-brand-soft font-bold">
+            <td className="px-3 py-2">Total (computed by the rules engine)</td>
+            <td className="px-3 py-2 text-right">{rupees(quote.amount)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   );
 }

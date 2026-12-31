@@ -24,17 +24,23 @@ export function Flow() {
               type="button"
               aria-pressed={active === index}
               onClick={() => setActive(index)}
-              className={`h-full w-full rounded-xl border px-3 py-4 text-left text-sm transition-colors ${active === index ? "border-ink bg-ink text-paper" : "border-line bg-paper hover:border-rust"}`}
+              className={`h-full w-full rounded-xl border p-3 text-left text-sm font-semibold transition ${active === index ? "border-brand bg-brand text-white shadow-pop" : "border-line bg-surface hover:border-brand"}`}
             >
-              <span className={`block text-xs ${active === index ? "text-paper/70" : "text-rust"}`}>
-                0{index + 1}
+              <span
+                className={`mb-2 flex h-6 w-6 items-center justify-center rounded-full text-xs ${active === index ? "bg-white text-brand" : index < active ? "bg-brand-soft text-brand" : "bg-sunken text-muted"}`}
+              >
+                {index + 1}
               </span>
               {name}
             </button>
           </li>
         ))}
       </ol>
-      <p key={active} aria-live="polite" className="rise mt-4 min-h-16 rounded-xl border border-line bg-paper p-5">
+      <p
+        key={active}
+        aria-live="polite"
+        className="rise mt-4 min-h-16 rounded-card border border-line bg-surface p-5 text-lg shadow-card"
+      >
         {STEPS[active]?.[1]}
       </p>
     </div>

@@ -13,11 +13,11 @@ void main() {
   vec2 uv = gl_FragCoord.xy / size.y;
   vec2 d = uv - point / size.y;
   float r = length(d);
-  float rim = smoothstep(0.01, 0.0, abs(r - 0.15)) * 0.3;
+  float rim = smoothstep(0.05, 0.0, abs(r - 0.15)) * 0.05;
   float warm = smoothstep(0.24, 0.0, r) * 0.06;
   float wave = sin((uv.x + uv.y * 0.6) * 9.0 + scroll * 0.004 + sin(uv.y * 5.0));
   float band = pow(0.5 + 0.5 * wave, 8.0) * 0.04;
-  vec3 colour = vec3(0.66, 0.29, 0.15) * (warm + band) + vec3(1.0, 0.98, 0.93) * rim;
+  vec3 colour = vec3(0.39, 0.40, 0.95) * (warm + band) + vec3(0.72, 0.86, 1.0) * rim;
   gl_FragColor = vec4(colour, clamp(rim + warm + band, 0.0, 0.4));
 }`;
 
@@ -58,7 +58,8 @@ export function GlassOverlay() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let scene = setup(canvas);
     let frame = 0;
-    const pointer = { x: window.innerWidth * 0.75, y: window.innerHeight * 0.4 };
+    // Off screen until a mouse moves, so no lens sits over the page on load or on touch screens.
+    const pointer = { x: -10_000, y: -10_000 };
 
     const draw = () => {
       frame = 0;
@@ -81,6 +82,7 @@ export function GlassOverlay() {
       if (!frame) frame = requestAnimationFrame(draw);
     };
     const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       request();

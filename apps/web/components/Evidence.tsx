@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { api, type Clause } from "@/lib/api";
 
+import { Icon } from "./icons";
 import { unwrap } from "./ui";
 
 export function Evidence({ ids }: { ids: string[] }) {
@@ -21,19 +22,20 @@ export function Evidence({ ids }: { ids: string[] }) {
   }
 
   return (
-    <details className="mt-2 text-sm" onToggle={(event) => event.currentTarget.open && load()}>
-      <summary className="cursor-pointer text-xs font-medium underline decoration-rust underline-offset-4">
+    <details className="mt-3 text-sm" onToggle={(event) => event.currentTarget.open && load()}>
+      <summary className="cursor-pointer text-xs font-semibold text-brand">
+        <Icon name="book" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
         Policy evidence: {ids.join(", ")}
       </summary>
       {failed && <p role="alert">Could not load the clause text. Close and open to retry.</p>}
-      {!clauses && !failed && <p className="text-ink/60">Loading clauses…</p>}
+      {!clauses && !failed && <p className="mt-2 text-muted">Loading clauses…</p>}
       <ul className="mt-2 space-y-2">
         {clauses?.map((clause) => (
-          <li key={clause.id} className="rounded-md border-l-2 border-rust bg-paper p-2">
-            <strong>
+          <li key={clause.id} className="rounded-lg border-l-[3px] border-brand bg-surface p-3">
+            <strong className="text-xs">
               {clause.id} · {clause.heading}
             </strong>
-            <p className="whitespace-pre-line text-ink/70">{unwrap(clause.content)}</p>
+            <p className="mt-1 whitespace-pre-line text-muted">{unwrap(clause.content)}</p>
           </li>
         ))}
       </ul>
