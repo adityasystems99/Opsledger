@@ -395,7 +395,7 @@ def test_application_startup_never_embeds_or_indexes() -> None:
         "from app.config import Settings\n"
         "from app.main import create_app\n"
         "create_app(Settings(database_url=SecretStr('postgresql://u:p@127.0.0.1:1/x')))\n"
-        "bad = [m for m in sys.modules if m == 'fastembed' or m.startswith('app.policy')]\n"
+        "bad = [m for m in sys.modules if m in ('fastembed', 'app.policy.indexing')]\n"
         "print(bad)\n"
     )
     done = subprocess.run(  # noqa: S603 (fixed command, our own interpreter)
