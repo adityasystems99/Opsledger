@@ -18,7 +18,7 @@ Work is on `phase-1-data-foundation` and published to GitHub `main`. Live demo:
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | 318 passed, 0 failed (before the backup-model change; 17 agent, config and bootstrap tests pass after it) |
+| Backend tests (`pytest`) | full suite passes in CI on `2a93f12` |
 | Lint, format, types (`ruff`, `mypy --strict`) | clean |
 | Evaluations, offline interpreter | mandatory 15/15, data checks 5/5 |
 | Evaluations, live model | each of 15 passed, not in a single run: [record](docs/evaluations/README.md) |
@@ -29,7 +29,7 @@ Work is on `phase-1-data-foundation` and published to GitHub `main`. Live demo:
 | Browser, live model: complaint, missing order number, approval, refund | pass |
 | Fresh clone of `b8f3a8a`, `docker compose up`, offline browser flows (before the redesign) | pass |
 | `/healthz`, `/readyz` (local servers) | ok, ready |
-| Secrets: gitleaks (30 commits); Groq key searched for in files, history, web bundle, logs | none found |
+| Secrets: gitleaks (full history, in CI); Groq key searched for in files, history, web bundle, logs | none found |
 
 Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
