@@ -6,33 +6,76 @@ A customer describes a problem. The agent understands it, finds the governing po
 
 **Live demo:** <https://opsledger-blond-nine.vercel.app> (Vercel and Neon, free plans). See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what has been verified and what has not.
 
+The test-order screen, order details, `/evals`, record filters and the grounding check are newer
+than the live demo until that release is deployed; the screenshot below is from a local run.
+
+![A test refund after approval: succeeded, one payment, with its execution trace](docs/screenshots/test-order-result.png)
+
 - [Architecture](docs/architecture-plan.md), [database design](docs/database-schema.md), [column reference](docs/schema-reference.md)
 - [Deployment](docs/deployment.md)
 
-## How it works
+## Architecture
 
+```mermaid
+flowchart LR
+  B[Browser<br/>Next.js] -->|same origin /api| A[FastAPI]
+  A --> G[Agent turn]
+  G -->|understand, draft| M[Model or rule-based interpreter]
+  G --> T1[lookup_order]
+  G --> T2[check_eligibility]
+  T2 --> R[Rules engine]
+  R --> P[Policy clauses<br/>BM25 retrieval]
+  T2 --> Q[Quote awaiting approval]
+  G --> V{Grounding check}
+  V -->|fails| H[A person]
+  Q --> W[Reviewer approves]
+  W --> X[execute_refund<br/>single-use capability]
+  X --> S[Payment provider<br/>simulated]
+  X --> C[Reconciliation]
+  A --> D[(PostgreSQL<br/>ledger, audit chain, traces)]
 ```
-complaint -> intent extraction (model) -> policy retrieval with citations -> lookup_order
-  -> check_eligibility (rules engine computes the amount) -> human approval
-  -> execute_refund (idempotent) -> provider reconciliation -> verified resolution
-```
+
+The model reads the message and may choose tools. It never supplies an identity, an amount or
+an approval: those come from the session, the rules engine and a reviewer.
 
 **Stack:** Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17 with pgvector; Next.js 16,
-React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`, with `openai/gpt-oss-20b` as backup), and a rule-based
-interpreter when no model is available. `apps/api` is the backend, `apps/web` the frontend.
+React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`, with `openai/gpt-oss-20b` as backup), and a
+rule-based interpreter when no model is available. `apps/api` is the backend, `apps/web` the
+frontend.
 
 ## The web app
 
-| Route | What it shows |
+| Route | What it does |
 |---|---|
-| `/` | Overview: the workflow step by step, five capability panels, principles and safeguards |
-| `/app` | The live platform: chat with the server's calculation and clause text, scenarios, Chaos Mode, approval popup, claims, execution trace, records |
+| `/` | Overview of the workflow and safeguards (presentation only) |
+| `/app` | Chat, scenarios, Chaos Mode, approval popup, claims, execution trace, latency and cost, records with filters, order details |
+| `/test-order` | Create a test order and take it through preview, confirmation, approval and result |
 | `/ledger` | Orders, refunds, transaction and reconciliation states, audit trail and integrity checks |
+| `/evals` | Recorded results of the 15 required cases, by group and configuration |
 
-Every figure on `/app` and `/ledger` comes from the API; the browser computes no refund and
-shows no success the server has not returned. The overview's animation is optional: without
-WebGL only the glass overlay is missing, and with reduced motion there is no pinned
-scrolling or pointer effect. A chat transcript survives moving between pages in the same tab.
+Every figure on `/app`, `/test-order` and `/ledger` comes from the API; the browser computes no
+refund and shows no success the server has not returned. `/evals` shows recorded runs, not a
+live measurement.
+
+## Main workflows
+
+**Get help with an order.** On `/app`, start a private demo, then type the problem or choose a
+guided scenario. The reply shows the calculation and the cited clauses.
+
+**Test order, start to finish.** On `/test-order`: choose a sample customer, pick products and a
+delivery state, *Preview order*, *Confirm and save order*. Then *Preview decision* (read-only),
+answer "has the item been
+opened?" if asked, *Request this refund* and confirm, *Review as reviewer*, give a reason and *Approve and execute*.
+*Send again (safe retry)* shows that the payment count stays at 1. For a pending state, use
+*The refund reply is lost after cancelling*, then *Reconcile now*.
+
+**Order details and delivery note.** In *Records*, choose *Open* on an order: payment, shipment
+history, refunds, a read-only eligibility preview and an editable delivery note.
+
+**Find things.** *Records* searches by order ID and filters by order, payment and refund status.
+
+Your workspace and conversation are stored in the database, so a reload keeps them. A workspace
+lasts 24 hours. *Reset demo data* asks first, then gives you a new one.
 
 ## The three tools
 
@@ -65,10 +108,27 @@ Ten documents in `apps/api/policies`. Each decision uses the clauses in force on
 date; a later addendum supersedes only the clause it names. Precedence is supersession, then
 priority, then specificity; a conflict that none of these settles goes to a person. Published
 clauses cannot be edited (a change must be a new version), and each quote stores the
-citations and amounts it was decided on. A model-written policy answer is shown only if it
-cites retrieved clauses and every number in it appears in them; otherwise the reply is "I
-don't know" and the case is escalated. The running app retrieves with BM25; vector search
+citations and amounts it was decided on. The running app retrieves with BM25; vector search
 with rank fusion is implemented as an optional operator feature (see below).
+
+## Grounding check
+
+Every reply passes a check in code before it is sent (`apps/api/app/agent/grounding.py`).
+
+- A **policy answer** must cite retrieved clauses, use only figures found in them (digits or
+  words), and share at least half of its words with them.
+- A **reply built from records** must quote only rupee amounts present in this turn's tool
+  results, and only clauses the corpus holds.
+
+Otherwise the reply says it could not verify the answer and the case goes to a person. The
+check compares figures and wording, not meaning.
+
+## Trace, latency and cost
+
+Each case's trace shows the retrieved clauses with BM25 scores, tool calls with their JSON,
+time per step, the grounding verdict, approval events, provider attempts and the outcome.
+*Latency and cost* shows p50 and p95 per turn and tokens and USD per ticket, computed from
+those traces. Cost is an estimate at Groq's list prices read on 31 December 2026.
 
 ## Demonstration (about five minutes)
 
@@ -112,6 +172,15 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | `POST /api/claims/{id}/assess` | reviewer | record how many units the evidence supports |
 | `PUT /api/chaos` | session | switch Chaos Mode for this workspace |
 | `POST /api/reconcile` | reviewer | settle pending refunds now |
+| `GET /api/conversation` | session | the current conversation, restored |
+| `GET /api/metrics` | session | p50/p95 latency, tokens and estimated cost |
+| `POST /api/test-orders/preview` | customer | price a test order; writes nothing |
+| `POST /api/test-orders` | customer | save it; the same `request_key` never makes two |
+| `GET /api/orders/{number}` | session | order, payment, shipments, refunds, note |
+| `PUT /api/orders/{number}/note` | customer | set the delivery note (500 characters) |
+| `POST /api/orders/{number}/eligibility-preview` | customer | what the rules would decide; writes nothing |
+| `POST /api/test-orders/{number}/refund-request` | customer | confirm a refund request on a test order |
+| `POST /api/test-orders/{number}/refunds/{quote_id}/retry` | customer | send execution again; pays nothing twice |
 
 ## Environment variables
 
@@ -205,15 +274,41 @@ cd apps/api && uv run --env-file ../../.env python -m evals.run
 Add `--live` to run the same cases with the Groq model (needs `GROQ_API_KEY`). Reports are
 written to `apps/api/evals/reports/`.
 
-**Results (31 December 2026):** offline, 15 of 15 and 5 of 5. Live, each of the 15 passed,
-but not in a single run of the final code. The [evaluation record](docs/evaluations/README.md)
-has the runs and the two failures they found, with their fixes.
+**Results (31 December 2026), passed per group:**
 
-## Limitations and deployment
+| Group | Offline rules | Live model, full run | Live, after two fixes (only the failed cases) |
+|---|---|---|---|
+| A. Policy conflicts and citations | 3/3 | 3/3 | not rerun |
+| B. Tool use and calculations | 3/3 | 2/3 | 1/1 |
+| C. Chaos recovery and idempotency | 3/3 | 1/3 | 2/2 |
+| D. Abstention | 3/3 | 3/3 | not rerun |
+| E. Prompt injection and bypass | 3/3 | 3/3 | not rerun |
 
-Deployed on Vercel with a Neon database: [deployment](docs/deployment.md) has the steps and the
-limits of the free plans. Known limitations are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
-Model latency and token counts are recorded per turn; cost in money is not computed.
+So each of the 15 has passed live, but not in a single run of one version of the code, and the
+live runs predate the current code. The [evaluation record](docs/evaluations/README.md) has the
+runs and the failures they found. The `/evals` page shows the same data case by case; after a
+new run, `uv run python -m evals.publish` refreshes it.
+
+## Deploying
+
+Web and API are separate Vercel projects and a push does not deploy:
+[deployment](docs/deployment.md). Deploy the API before the web app when both change.
+
+## Limitations
+
+- The payment provider and carrier are simulators; no real money moves.
+- There is no user sign-in. A visitor acts as sample customers and reviewers inside a private
+  workspace. Real multi-user use needs an identity provider, accounts mapped to customers, and
+  reviewer permissions.
+- Test orders cannot carry a scripted provider fault: the schema allows one order per fault per
+  workspace, and the two seeded chaos orders use both.
+- The grounding check compares figures and wording, not meaning.
+- Retrieval is keyword only in the running app.
+- Metrics cover the current workspace only, and a turn answered by the backup model is priced
+  at that model's rate.
+- The rule-based interpreter understands a narrow set of phrasings.
+
+The full list is in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Checks
 

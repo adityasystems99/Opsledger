@@ -42,6 +42,19 @@ export function formatDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : DAY.format(date);
 }
 
+const MOMENT = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** A moment in the reader's own time zone. */
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : MOMENT.format(date);
+}
+
 type Payment = { status: string; transaction_state: string | null; reconciliation: string | null };
 
 const IN_FLIGHT = new Set(["PENDING_RECONCILIATION", "EXECUTING"]);

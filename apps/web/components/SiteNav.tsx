@@ -28,14 +28,14 @@ export function SiteNav() {
           <Logo />
           OpsLedger
         </Link>
-        <ul className="flex gap-1 text-sm font-semibold">
+        <ul className="flex flex-wrap gap-0.5 text-xs font-semibold sm:gap-1 sm:text-sm">
           {LINKS.map(([href, label]) => (
             <li key={href}>
               <Link
                 href={href}
                 aria-current={path === href ? "page" : undefined}
                 className={cx(
-                  "block rounded-lg px-3 py-2 transition-colors",
+                  "block whitespace-nowrap rounded-lg px-2 py-2 transition-colors sm:px-3",
                   path === href
                     ? "bg-(--nav-active-bg) text-(--nav-active-fg)"
                     : "text-(--nav-link) hover:text-(--nav-fg)",

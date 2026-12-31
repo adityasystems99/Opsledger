@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, ApiError, rupees, type Config, type Dashboard } from "@/lib/api";
-import { formatDate, humanize, outcomes } from "@/lib/format";
+import Link from "next/link";
+
+import { api, ApiError, rupees, type ChatReply, type Config, type Dashboard } from "@/lib/api";
+import { formatDate, formatDateTime, humanize, outcomes } from "@/lib/format";
 import { startPolling } from "@/lib/poll";
 
 import { Approvals } from "./Approvals";
 import { Chat } from "./Chat";
 import { Claims } from "./Claims";
+import { MetricsPanel } from "./MetricsPanel";
+import { ConfirmDialog } from "./Modal";
+import { OrderDetail } from "./OrderDetail";
 import { CaseProgress } from "./Progress";
 import { IntegrityBanner, Records } from "./Records";
 import { Scenarios } from "./Scenarios";
@@ -84,6 +89,9 @@ export function App() {
   const signedIn = useRef<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [openOrder, setOpenOrder] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
   // Counters that ask for a panel to be scrolled into view after the next render.
   const [traceRequest, setTraceRequest] = useState(0);
   const [chatRequest, setChatRequest] = useState(0);
@@ -152,9 +160,9 @@ export function App() {
   const customer = data?.customer ?? "C30";
 
   async function become(role: string, ref: string, senior = false, turns: string[] = []) {
-    // A scenario or another customer starts a new conversation. A change of role does not.
-    const fresh = ref !== customer || turns.length > 0;
-    if (fresh) {
+    // A scenario starts a new conversation. Changing role or customer picks up the old one.
+    const fresh = turns.length > 0;
+    if (fresh || ref !== customer) {
       setCaseId(null); // the open trace belongs to the previous conversation
       setTalk(null);
     }
@@ -164,23 +172,41 @@ export function App() {
     setReviewing(null);
     // A customer cannot open someone else's trace that a reviewer left on screen.
     if (!next.cases.some((item) => item.case_id === caseId)) setCaseId(null);
-    if (fresh) {
-      window.sessionStorage.removeItem(`opsledger.chat.${ref}`);
-      setScript((current) => ({ id: current.id + 1, turns }));
-    }
+    if (fresh) setScript((current) => ({ id: current.id + 1, turns }));
     setData(next);
   }
 
-  const start = () =>
-    run(async () => {
-      await api("/api/session", "POST");
-      signedIn.current = true;
-      window.sessionStorage.clear();
-      setReviewing(null);
-      setCaseId(null);
-      setTalk(null);
-      setScript((current) => ({ id: current.id + 1, turns: [] }));
-    });
+  async function openWorkspace() {
+    await api("/api/session", "POST");
+    signedIn.current = true;
+    setReviewing(null);
+    setOpenOrder(null);
+    setCaseId(null);
+    setTalk(null);
+    setScript((current) => ({ id: current.id + 1, turns: [] }));
+  }
+  const start = () => run(openWorkspace);
+
+  async function reset() {
+    setBusy(true);
+    setResetError(null);
+    try {
+      await openWorkspace();
+      await refresh();
+      setConfirmReset(false);
+      setNotice("A fresh demo workspace is ready.");
+    } catch (failure) {
+      setResetError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // After a reload the server's conversation says which case was being talked about.
+  const restore = useCallback((last: ChatReply) => {
+    setCaseId((current) => current ?? last.case_id);
+    setTalk((current) => current ?? { caseId: last.case_id, decision: last.decision });
+  }, []);
 
   if (!data) {
     return (
@@ -317,7 +343,10 @@ export function App() {
             <span className="text-muted">scripted provider failures</span>
           </label>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="text-muted">Demo date {formatDate(data.business_date)}</span>
+            <span className="text-muted">
+              Demo date {formatDate(data.business_date)}
+              {data.expires_at && ` · saved until ${formatDateTime(data.expires_at)}`}
+            </span>
             {reviewer && (
               <button
                 type="button"
@@ -334,11 +363,34 @@ export function App() {
                 Reconcile now
               </button>
             )}
-            <button type="button" className={secondary} disabled={busy} onClick={start}>
+            <button
+              type="button"
+              className={secondary}
+              disabled={busy}
+              onClick={() => {
+                setResetError(null);
+                setConfirmReset(true);
+              }}
+            >
               Reset demo data
             </button>
           </div>
         </div>
+
+        <nav aria-label="Main tasks" className="flex flex-wrap gap-2">
+          <a href="#chat" className={secondary}>
+            <Icon name="chat" /> Get help with an order
+          </a>
+          <Link href="/test-order" className={button}>
+            <Icon name="arrow" /> Create a test order
+          </Link>
+          <a href="#records" className={secondary}>
+            <Icon name="search" /> Find and filter orders
+          </a>
+          <Link href="/evals" className={secondary}>
+            <Icon name="check" /> Evaluation results
+          </Link>
+        </nav>
 
         {config && (
           <Scenarios
@@ -359,13 +411,13 @@ export function App() {
         {problem && <ErrorBanner message={problem} onRetry={() => void refresh()} />}
 
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <div ref={chatBox} className="scroll-mt-20 space-y-4">
+          <div ref={chatBox} id="chat" className="scroll-mt-20 space-y-4">
             {current && <CaseProgress item={current} decision={talk?.decision} />}
             <Chat
               key={`${script.id}:${customer}`}
-              storageKey={`opsledger.chat.${customer}`}
               script={script.turns}
               who={who}
+              onRestore={restore}
               beforeSend={async () => {
                 if (reviewer) {
                   await become("CUSTOMER", customer);
@@ -397,9 +449,10 @@ export function App() {
                 <TracePanel key={caseId} caseId={caseId} tick={tick} />
               </div>
             )}
+            <MetricsPanel tick={tick} />
           </div>
           {/* On one column a reviewer's queue comes before the chat. */}
-          <div className={cx("space-y-4", reviewer && "order-first lg:order-none")}>
+          <div id="records" className={cx("scroll-mt-20 space-y-4", reviewer && "order-first lg:order-none")}>
             {reviewer && (
               <>
                 <Approvals
@@ -417,6 +470,7 @@ export function App() {
             <Records
               key={data.role}
               data={data}
+              onOpenOrder={setOpenOrder}
               onTrace={(id) => {
                 setCaseId(id);
                 setTraceRequest((count) => count + 1);
@@ -425,6 +479,34 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {openOrder && (
+        <OrderDetail
+          orderNumber={openOrder}
+          role={data.role}
+          onClose={() => {
+            setOpenOrder(null);
+            void refresh();
+          }}
+        />
+      )}
+      {confirmReset && (
+        <ConfirmDialog
+          title="Reset the demo data?"
+          confirmLabel="Reset and start fresh"
+          busy={busy}
+          error={resetError}
+          onConfirm={() => void reset()}
+          onCancel={() => setConfirmReset(false)}
+        >
+          <p>You will get a new private workspace with the original sample data.</p>
+          <p>
+            Your test orders, delivery notes, conversations, approvals and refunds in this workspace
+            will no longer be reachable. This cannot be undone.
+          </p>
+          <p>Only your own copy is affected. No one else&rsquo;s data changes.</p>
+        </ConfirmDialog>
+      )}
 
       {/* Always present, so that screen readers announce what appears inside it. */}
       <div role="status" className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)]">
