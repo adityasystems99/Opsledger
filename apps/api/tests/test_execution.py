@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -256,3 +257,34 @@ def test_an_edited_audit_row_is_detected(factory: Factory) -> None:
     assert_books_balance(factory)
     with pytest.raises(DBAPIError), session_scope(factory) as session:
         session.execute(text("UPDATE audit_events SET actor_id = 'x'"))
+
+
+def test_a_severe_delay_refund_cannot_be_paid_twice(factory: Factory) -> None:
+    with session_scope(factory) as session:
+        order = session.scalars(select(Order).where(Order.order_number == "ORD-1037")).one()
+        for shipment in session.scalars(select(Shipment).where(Shipment.order_id == order.id)):
+            shipment.promised_delivery_date = date(2026, 12, 1)
+    first = quote(factory, "C08", "ORD-1037", RR.DELAYED_DELIVERY, (2, 1))
+    assert redeem(factory, approve(factory, first), sleep=no_sleep).status == "COMPLETED"
+    with session_scope(factory) as session:
+        again = check_eligibility(
+            session,
+            principal(session, "C08"),
+            CheckEligibilityInput(
+                order_number="ORD-1037",
+                reason=RR.DELAYED_DELIVERY,
+                items=(ItemClaim(line_number=2, quantity=1),),
+            ),
+        )
+    assert (again.decision, again.quote_id) == ("INELIGIBLE", None), again
+
+
+def test_an_approval_that_never_executed_is_picked_up(factory: Factory) -> None:
+    request = quote(factory, "C30", "ORD-1033", RR.CHANGE_OF_MIND, (1, 1))
+    approve(factory, request)  # the process dies before redeeming the token
+    assert refunds_at_provider(factory) == 0
+    assert reconcile(factory, sleep=no_sleep) == 1
+    assert execute(factory, "C30", request).status == ExecutionStatus.COMPLETED
+    assert reconcile(factory, sleep=no_sleep) == 0
+    assert refunds_at_provider(factory) == 1
+    assert_books_balance(factory)

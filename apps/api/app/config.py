@@ -18,3 +18,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     # Reverse proxies in front of the API, to find the visitor's address for rate limits.
     proxy_hops: int = 1
+    # Every demo session copies the seed data (about 400 KB) and expired copies are not
+    # purged, so both numbers are capped.
+    max_live_workspaces: int = 200
+    max_demo_workspaces: int = 800

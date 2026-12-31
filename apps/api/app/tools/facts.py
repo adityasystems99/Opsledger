@@ -82,11 +82,24 @@ def committed(requests: list[RefundRequest]) -> list[RefundRequest]:
 
 
 def refunded_units(session: Session, requests: list[RefundRequest]) -> dict[object, int]:
-    ids = [r.id for r in committed(requests) if r.reason != RefundReason.DELAYED_DELIVERY.value]
+    # Every refunded unit counts, whatever the reason. A severe-delay refund pays for items;
+    # late-shipping compensation has no items, so it adds nothing here.
+    ids = [r.id for r in committed(requests)]
     units: dict[object, int] = defaultdict(int)
     for item in session.scalars(select(RefundItem).where(RefundItem.refund_request_id.in_(ids))):
         units[item.order_item_id] += item.quantity_approved or 0
     return units
+
+
+def _shipping_compensated(session: Session, done: list[RefundRequest]) -> bool:
+    """Whether the shipping fee was already paid back as late-delivery compensation."""
+    late = {r.id for r in done if r.reason == RefundReason.DELAYED_DELIVERY.value}
+    with_items = set(
+        session.scalars(
+            select(RefundItem.refund_request_id).where(RefundItem.refund_request_id.in_(late))
+        )
+    )
+    return bool(late - with_items)
 
 
 def captured_payment(session: Session, order: Order) -> PaymentRecord | None:
@@ -213,7 +226,7 @@ def load_facts(session: Session, order: Order, resolver: PolicyResolver) -> Orde
         shipping_amount=order.shipping_amount,
         amount_paid=payment.amount if payment else ZERO,
         amount_committed=sum((r.approved_amount or Decimal(0) for r in done), ZERO),
-        shipping_refunded=any(r.reason == RefundReason.DELAYED_DELIVERY.value for r in done),
+        shipping_refunded=_shipping_compensated(session, done),
         lines=tuple(lines),
         investigation_triggers=_investigation_triggers(
             session, account, order, workspace, resolver

@@ -82,3 +82,19 @@ def test_chaos_toggle_is_per_workspace(client: TestClient) -> None:
     client.cookies.clear()
     post(client, "/api/session")
     assert client.get("/api/dashboard").json()["chaos_enabled"] is False
+
+
+def test_oversized_bodies_are_refused_before_parsing(client: TestClient) -> None:
+    huge = b'{"role": "' + b"x" * 20_000 + b'"}'
+    headers = HEADERS | {"content-type": "application/json"}
+    assert client.post("/api/persona", content=huge, headers=headers).status_code == 413
+    chunked = client.post("/api/persona", content=iter([huge]), headers=headers)
+    assert chunked.status_code == 413
+
+
+def test_demo_workspaces_are_capped(factory: Factory) -> None:
+    url = factory.kw["bind"].url.render_as_string(hide_password=False)
+    settings = Settings(database_url=SecretStr(url), groq_api_key=None, max_live_workspaces=1)
+    client = TestClient(create_app(settings))
+    assert post(client, "/api/session").status_code == 200
+    assert post(client, "/api/session").status_code == 503

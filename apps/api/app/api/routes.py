@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.brain import Brain
@@ -17,7 +17,15 @@ from app.agent.orchestrator import Agent, start_session
 from app.api import views
 from app.api.auth import RateLimiter, Sessions, Viewer, require_csrf
 from app.config import Settings
-from app.db.models import Customer, CustomerAccount, DamageClaim, Order, Workspace
+from app.db.base import utcnow
+from app.db.models import (
+    ClaimEvidence,
+    Customer,
+    CustomerAccount,
+    DamageClaim,
+    Order,
+    Workspace,
+)
 from app.db.session import make_engine, make_session_factory, session_scope
 from app.domain.enums import ChaosScenario, EvidenceType, WorkspaceKind
 from app.seed import catalog
@@ -174,6 +182,18 @@ def build_router(services: Services) -> APIRouter:
     def new_session(request: Request, response: Response) -> dict[str, Any]:
         """A fresh private copy of the demo data."""
         services.limiter.check(request, "session", 15)
+        with services.factory() as session:
+            demo = Workspace.kind == WorkspaceKind.DEMO.value
+            total = session.scalar(select(func.count()).select_from(Workspace).where(demo)) or 0
+            live = session.scalar(
+                select(func.count())
+                .select_from(Workspace)
+                .where(demo, Workspace.expires_at > utcnow())
+            )
+        if total >= services.settings.max_demo_workspaces or (
+            (live or 0) >= services.settings.max_live_workspaces
+        ):
+            raise HTTPException(503, "the demo is at capacity; please try again later")
         workspace_id = create_workspace(services.factory, WorkspaceKind.DEMO)
         return become(response, workspace_id, Persona(role="CUSTOMER", customer="C30"))
 
@@ -233,13 +253,21 @@ def build_router(services: Services) -> APIRouter:
 
     @router.post("/claims/{claim_id}/evidence", dependencies=[Depends(require_csrf)])
     def evidence(
-        claim_id: uuid.UUID, body: Evidence, who: Viewer = Depends(customer)
+        claim_id: uuid.UUID, body: Evidence, request: Request, who: Viewer = Depends(customer)
     ) -> dict[str, str]:
+        services.limiter.check(request, "evidence", 10)
         with session_scope(services.factory) as session:
             claim = session.get(DamageClaim, claim_id)
             order = session.get(Order, claim.order_id) if claim else None
             if claim is None or order is None or order.account_id != who.account_id:
                 raise HTTPException(404, "no such claim")
+            held = session.scalar(
+                select(func.count())
+                .select_from(ClaimEvidence)
+                .where(ClaimEvidence.damage_claim_id == claim.id)
+            )
+            if (held or 0) >= 5:
+                raise HTTPException(409, "this claim already has enough evidence attached")
             add_evidence(session, claim, body.type, body.description)
         return {"status": "recorded"}
 

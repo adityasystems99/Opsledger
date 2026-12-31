@@ -89,15 +89,22 @@ class RateLimiter:
         self._lock = Lock()
 
     def check(self, request: Request, bucket: str, limit: int, window: int = 60) -> None:
+        """``limit`` per client, and ten times that for everyone together: the client address
+        comes from a header that a caller who skips the front proxy can forge."""
         # Each proxy appends the address it saw, so only the last `hops` entries are ours.
         seen = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p]
         client = seen[-min(self._hops, len(seen))] if seen else ""
         client = client or (request.client.host if request.client else "unknown")
         now = time.monotonic()
         with self._lock:
-            hits = self._hits[(client, bucket)]
-            while hits and now - hits[0] > window:
-                hits.popleft()
-            if len(hits) >= limit:
-                raise HTTPException(429, "too many requests; wait a minute")
-            hits.append(now)
+            if len(self._hits) > 10_000:  # forged addresses must not grow memory for ever
+                self._hits.clear()
+            buckets = [(self._hits[(client, bucket)], limit),
+                       (self._hits[("*", bucket)], limit * 10)]  # fmt: skip
+            for hits, allowed in buckets:
+                while hits and now - hits[0] > window:
+                    hits.popleft()
+                if len(hits) >= allowed:
+                    raise HTTPException(429, "too many requests; wait a minute")
+            for hits, _ in buckets:
+                hits.append(now)

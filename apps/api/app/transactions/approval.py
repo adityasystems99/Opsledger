@@ -70,6 +70,19 @@ def set_case_state(
     session.flush()
 
 
+def capability_for(approval: ApprovalRequest) -> str:
+    """A permission to execute what the approval row records. ``decided_by`` must be set."""
+    return capability.mint(
+        {
+            "workspace": str(approval.workspace_id),
+            "quote": str(approval.refund_request_id),
+            "quote_hash": approval.quote_hash,
+            "amount": str(approval.amount),
+            "reviewer": approval.decided_by or "",
+        }
+    )
+
+
 def decide(
     factory: sessionmaker[Session],
     reviewer: Reviewer,
@@ -126,15 +139,7 @@ def decide(
                 ):
                     item.quantity_approved = item.quantity_requested
                     item.approved_amount = item.eligible_amount
-                token = capability.mint(
-                    {
-                        "workspace": str(reviewer.workspace_id),
-                        "quote": str(request.id),
-                        "quote_hash": approval.quote_hash,
-                        "amount": str(approval.amount),
-                        "reviewer": reviewer.reviewer_id,
-                    }
-                )
+                token = capability_for(approval)
                 add_approval_event(
                     session, approval, ApprovalEventType.APPROVED,
                     reason=reason, details={"capability": token}, **actor,  # type: ignore[arg-type]

@@ -58,6 +58,7 @@ The reviewer view must show "6 checks pass". Only then call it deployed.
 
 - The API sleeps when idle; the first request can take about a minute.
 - Run one API instance: rate limits are held in memory.
-- Every demo session creates a private copy of the data, which expires after 24 hours but
-  is not purged (the runtime role cannot delete audit history). Reset the database from the
-  operator machine (`setup --reset`) if it grows.
+- Every demo session creates a private copy of the data (about 400 KB). Copies expire after
+  24 hours but are not purged, because the runtime role cannot delete audit history. The API
+  refuses new sessions above 200 live or 800 total (`MAX_LIVE_WORKSPACES`,
+  `MAX_DEMO_WORKSPACES`); at that point rebuild the database from the operator machine.

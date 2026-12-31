@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import FastAPI, Response
 from pydantic import BaseModel
 
+from app.api.limits import BodyLimit
 from app.api.routes import Services, build_router
 from app.config import Settings
 from app.db import check_database
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="OpsLedger API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
+    app.add_middleware(BodyLimit)
     app.include_router(build_router(services))
 
     @app.get("/healthz")
