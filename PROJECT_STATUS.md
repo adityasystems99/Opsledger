@@ -1,6 +1,7 @@
 # Project status
 
-Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deployed.
+Work is on `phase-1-data-foundation` and published to GitHub `main`. Live demo:
+<https://opsledger-blond-nine.vercel.app> ([deployment](docs/deployment.md)).
 
 ## Milestones
 
@@ -11,35 +12,30 @@ Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deploy
 | M3 | Approval, capability, execution, idempotency | Done |
 | M4 | Chaos mode, reconciliation, audit trail | Done |
 | M5 | HTTP API, dashboard, execution trace | Done |
-| M6 | Evaluations, deployment, demonstration | Evaluations and local demo done. **Public deployment not done** |
+| M6 | Evaluations, deployment, demonstration | Done: deployed on Vercel with a Neon database |
 
 ## Verified
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | 315 passed, 0 failed |
+| Backend tests (`pytest`) | 318 passed, 0 failed (before the backup-model change; 17 agent, config and bootstrap tests pass after it) |
 | Lint, format, types (`ruff`, `mypy --strict`) | clean |
 | Evaluations, offline interpreter | mandatory 15/15, data checks 5/5 |
 | Evaluations, live model | each of 15 passed, not in a single run: [record](docs/evaluations/README.md) |
-| Web lint, typecheck, unit tests, build | pass (6 unit tests) |
-| Browser, offline: both chaos scenarios, injection preset, approval popup | pass |
+| Web lint, typecheck, unit tests, build | pass (12 unit tests) |
+| Browser, offline: both chaos scenarios, three injection presets, approval popup | pass |
+| Browser, offline, phone width: refused, escalated and damage-claim views; keyboard focus | pass |
+| Live site: complaint, approval, refund, integrity checks (31 December 2026) | pass |
 | Browser, live model: complaint, missing order number, approval, refund | pass |
-| Fresh clone of `b8f3a8a`, `docker compose up`, offline browser flows | pass |
+| Fresh clone of `b8f3a8a`, `docker compose up`, offline browser flows (before the redesign) | pass |
 | `/healthz`, `/readyz` (local servers) | ok, ready |
 | Secrets: gitleaks (30 commits); Groq key searched for in files, history, web bundle, logs | none found |
 
 Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
-The full suite last ran before the later backend changes (tool-call limit, clause endpoint,
-quote in chat replies, session state in the config). After them: lint and types clean, 22
-agent, API and health tests passed, offline evaluations 15/15 and 5/5.
-
-The web app now has `/`, `/app` and `/ledger`. Checked in headless Edge: live complaint to
-executed refund, both chaos scenarios, three injection presets with no refund created,
-conversation kept across pages, recovery when the API starts late, no sideways scrolling at
-390 px, reduced motion, and no console errors. The live-model journey ran before the last
-display and session fixes; the others ran after them. Not done: a screen-reader or
-real-device check.
+The web app has `/`, `/app` and `/ledger`. Checked in headless Edge: complaint to executed
+refund, both chaos scenarios, conversation kept across pages, no sideways scrolling at 390 px,
+reduced motion and no console errors. Not done: a screen-reader or real-device check.
 
 ## Security review
 
@@ -61,17 +57,16 @@ Their runners were written after the features, by the same author. The offline r
 the money and safety rules hold on these scenarios. The live results cover one scripted
 phrasing per case, so they are not a measure of how well the model understands customers.
 
-## Blockers for deployment
+## Hosting
 
-Needs the owner: a GitHub repository and push approval, Neon, Render and Vercel accounts, and
-the Groq API key set in the host. Steps: [docs/deployment.md](docs/deployment.md) (untested against
-those services).
+Vercel (web and API) and Neon (database), all on free plans: see
+[docs/deployment.md](docs/deployment.md) for the set-up and its limits.
 
 ## Known limitations
 
-- The Groq key in use allows about 100 requests a day and 8,000 tokens a minute. A complaint
-  takes about 4 requests. After that the app answers with the rule-based interpreter and says
-  so in the reply.
+- The Groq key in use allows about 100 requests a day per model and 8,000 tokens a minute. A
+  complaint takes about 4 requests. When the first model is out, a backup model answers; when
+  both are, the rule-based interpreter answers and the reply says so.
 - The offline interpreter recognises a narrow set of phrasings.
 - The running app retrieves policies with BM25 only; vector search with rank fusion is built
   but optional and not enabled.

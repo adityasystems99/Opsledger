@@ -1,48 +1,65 @@
 # Deployment
 
-**Status: not deployed.** The API and database go to Render, the web app to Vercel. The free
-tiers of both are enough. These steps have not yet been run on either service.
+**Live:** <https://opsledger-blond-nine.vercel.app> (deployed 31 December 2026, free plans).
 
-## What only the project owner can do
+| Part | Where |
+|---|---|
+| Web (Next.js, `apps/web`) | Vercel project `opsledger` |
+| API (FastAPI, `apps/api`) | Vercel project `opsledger-api`, Python runtime, Singapore (`sin1`) |
+| Database | Neon PostgreSQL with pgvector, Singapore |
 
-1. Have a Render account and a Vercel account.
-2. Have a Groq API key, if live language understanding is wanted. Without one a built-in
-   rule-based interpreter answers, and the page says so.
+The browser only talks to the web address: `next.config.ts` forwards `/api`, `/healthz` and
+`/readyz` to the API, so there is no CORS to configure. Both projects are deployed with the
+Vercel CLI and are not linked to GitHub, so a push does not deploy.
 
-## 1. API and database (Render)
+## Set up from nothing (Vercel and Neon)
 
-Open <https://render.com/deploy?repo=https://github.com/adityasystems99/Opsledger>. Render
-reads `render.yaml` from `main`. Enter `GROQ_API_KEY` when asked, then apply.
+1. Create one Vercel project for `apps/api` and one for `apps/web`.
+2. Add Neon to the API project from the Vercel Marketplace (free plan), with the variable
+   prefix `NEON`. The account owner has to accept Neon's terms.
+3. Prepare the database once, from your machine, with Neon's direct (unpooled) owner URL:
 
-That creates a free PostgreSQL 17 database and the API. At every start,
-`python -m app.bootstrap` creates the two database roles if they are missing, applies
-migrations, loads the policies and synthetic data, and starts the API. The API process
-receives the runtime role only; the owner connection string is removed before it starts.
+   ```bash
+   cd apps/api
+   DATABASE_OWNER_URL='<unpooled owner url>' \
+   MIGRATION_DB_PASSWORD='<new password>' APP_DB_PASSWORD='<another new password>' \
+     uv run python -m app.bootstrap --setup-only
+   ```
 
-Check that `https://<api>.onrender.com/readyz` returns `ready`.
+   This creates the two roles, applies the migrations and loads the policies and synthetic
+   data. If your DNS cannot resolve the Neon host, add `&hostaddr=<ip>` to the URL.
+4. Set these variables on the API project. `DATABASE_URL` is the same URL with the user
+   `opsledger_app` and `APP_DB_PASSWORD`. `SESSION_SECRET` and `CAPABILITY_SECRET` are random,
+   and both must be set so that every instance agrees. Also `COOKIE_SECURE=true`,
+   `PROXY_HOPS=1` and, optionally, `GROQ_API_KEY`, `GROQ_MODEL` and `GROQ_FALLBACK_MODEL`. Never give the API the
+   owner URL.
+5. In `apps/api`, run `npx vercel deploy --prod` and check that `/readyz` returns `ready`.
+6. Set `API_ORIGIN` on the web project to the API's address, then run the same command in
+   `apps/web`. `API_ORIGIN` is read at build time.
 
-## 2. Web (Vercel)
+## Alternative: the API on Render
 
-Import the repository with root directory `apps/web` and set the build-time variable
-`API_ORIGIN=https://<api>.onrender.com`. Deploy a preview first. The browser only talks to
-the Vercel origin, so there is no CORS to configure.
-
-Once the project is linked to GitHub, a push to `main` deploys production on both services.
+<https://render.com/deploy?repo=https://github.com/adityasystems99/Opsledger> reads
+`render.yaml` from `main` and creates a PostgreSQL 17 database and the API, which prepares the
+database at every start. Then point `API_ORIGIN` at it. This path has been rehearsed locally,
+not run on Render, and Render's free database expires after 30 days.
 
 ## Verify the live app
 
-Open the Vercel URL, choose *Open live platform*, start a demo, and run these presets through
-to the end: the kettle return (approve it), both chaos scenarios, one injection test and one
-unanswerable question. The reviewer view must show "6 checks pass". Only then call it
-deployed.
+Open the web address, start a demo, and run these scenarios to the end: the kettle return
+(approve it), both chaos scenarios, one injection test and the unanswerable question. The
+reviewer view must show all six integrity checks passing.
 
 ## Limits of the free setup
 
-- The API sleeps after 15 minutes without traffic; the next request takes about a minute.
-- **The free Render database expires 30 days after it is created** and is deleted 14 days
-  later. To keep it longer, use another PostgreSQL with pgvector (for example Neon) and set
-  `DATABASE_OWNER_URL` to its owner connection string.
-- Run one API instance: rate limits are held in memory.
+- The Groq free plan allows about 100 requests a day per model and 8,000 tokens a minute. A
+  complaint takes about 4 requests. When `GROQ_MODEL` is out of quota the app uses
+  `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b` by default); when both are out, the built-in
+  rule-based interpreter answers, and the reply says so.
+- Neon's free database sleeps after 5 minutes idle, so the next request is slower.
+- Vercel's Hobby plan is for non-commercial use.
+- Rate limits are held in memory by each API instance, and Vercel may run more than one.
+  They do apply per visitor behind the web rewrite (checked on the live site).
 - Every demo session creates a private copy of the data (about 400 KB). Copies expire after
   24 hours but are not purged, because the runtime role cannot delete audit history. The API
   refuses new sessions above 200 live or 800 total (`MAX_LIVE_WORKSPACES`,

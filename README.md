@@ -4,7 +4,7 @@ Customer complaint resolution with safe refund execution: policy answers with ci
 
 A customer describes a problem. The agent understands it, finds the governing policy clauses and checks the order. A rules engine, not the model, decides eligibility and computes the refund. A person approves. Execution is idempotent, survives a failing or silent payment provider, and every step is on a hash-chained audit trail. All data is synthetic.
 
-**Status:** works locally end to end; not deployed. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what has been verified and what has not.
+**Live demo:** <https://opsledger-blond-nine.vercel.app> (Vercel and Neon, free plans). See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what has been verified and what has not.
 
 - [Architecture](docs/architecture-plan.md), [database design](docs/database-schema.md), [column reference](docs/schema-reference.md)
 - [Deployment](docs/deployment.md)
@@ -18,8 +18,8 @@ complaint -> intent extraction (model) -> policy retrieval with citations -> loo
 ```
 
 **Stack:** Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17 with pgvector; Next.js 16,
-React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`), with a rule-based interpreter when no
-model is available. `apps/api` is the backend, `apps/web` the frontend.
+React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`, with `openai/gpt-oss-20b` as backup), and a rule-based
+interpreter when no model is available. `apps/api` is the backend, `apps/web` the frontend.
 
 ## The web app
 
@@ -120,9 +120,9 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | `POSTGRES_PASSWORD`, `MIGRATION_DB_PASSWORD`, `APP_DB_PASSWORD` | Docker | database roles |
 | `DATABASE_URL` | API | runtime role |
 | `MIGRATION_DATABASE_URL` | setup only | schema owner |
-| `DATABASE_OWNER_URL` | Render only | one login used at start-up by `app.bootstrap`, which creates the two roles |
+| `DATABASE_OWNER_URL` | hosted setup only | owner login used by `app.bootstrap`, which creates the two roles |
 | `TEST_DATABASE_ADMIN_URL` | tests, evaluations | creates throwaway databases |
-| `GROQ_API_KEY`, `GROQ_MODEL` | optional | live model |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` | optional | live model and its backup |
 | `SESSION_SECRET`, `CAPABILITY_SECRET` | when hosted | signing keys |
 | `COOKIE_SECURE`, `PROXY_HOPS`, `MAX_LIVE_WORKSPACES`, `MAX_DEMO_WORKSPACES` | optional | hosting limits |
 
@@ -210,10 +210,9 @@ has the runs and the two failures they found, with their fixes.
 
 ## Limitations and deployment
 
-Not deployed: that needs a GitHub repository, hosting accounts and the owner's approval. See
-[deployment steps](docs/deployment.md) (untested against the hosts) and the known limitations
-in [PROJECT_STATUS.md](PROJECT_STATUS.md). Model latency and token counts are recorded per
-turn; cost in money is not computed.
+Deployed on Vercel with a Neon database: [deployment](docs/deployment.md) has the steps and the
+limits of the free plans. Known limitations are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Model latency and token counts are recorded per turn; cost in money is not computed.
 
 ## Checks
 
