@@ -6,8 +6,7 @@ A customer describes a problem. The agent understands it, finds the governing po
 
 **Live demo:** <https://opsledger-blond-nine.vercel.app> (Vercel and Neon, free plans). See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what has been verified and what has not.
 
-The test-order screen, order details, `/evals`, record filters and the grounding check are newer
-than the live demo until that release is deployed; the screenshot below is from a local run.
+The screenshot below is from a local run.
 
 ![A test refund after approval: succeeded, one payment, with its execution trace](docs/screenshots/test-order-result.png)
 

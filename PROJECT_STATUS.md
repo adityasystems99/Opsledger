@@ -1,8 +1,8 @@
 # Project status
 
-`main` and the live demo (<https://opsledger-blond-nine.vercel.app>,
-[deployment](docs/deployment.md)) are at `7489002`. The product completion work below is on
-`feat/product-completion`: **not merged and not deployed**.
+The product completion work below (M7) was merged into `main` (`e69b798`) and released on
+31 December 2026 to the live demo (<https://opsledger-blond-nine.vercel.app>,
+[deployment](docs/deployment.md)): API first, then web. No database migration was needed.
 
 ## Milestones
 
@@ -14,7 +14,7 @@
 | M4 | Chaos mode, reconciliation, audit trail | Done |
 | M5 | HTTP API, dashboard, execution trace | Done |
 | M6 | Evaluations, deployment, demonstration | Done: deployed on Vercel with a Neon database |
-| M7 | Product completion (31 December 2026) | Done on the branch, awaiting release |
+| M7 | Product completion (31 December 2026) | Done and released |
 
 ## Completed in M7
 
@@ -38,6 +38,9 @@
 | Web lint, typecheck, unit tests, build | pass (50 unit tests) |
 | Browser (headless Chrome, local, offline interpreter) | see below |
 | Secrets: gitleaks (full history); built web bundle searched | none found |
+| CI on `main` at `e69b798` (api, web, image, secrets) | pass |
+| Live site after release: test order, approval, refund, safe retry, lost reply reconciled, delivery note, filters, chat restore, reset cancelled, 390 px, no console errors | pass, one payment per refund |
+| Live site access: no session 401, no CSRF header 403, another visitor's order 404 | pass |
 
 Clicked through in the browser: test order to succeeded refund with one payment; retry still one
 payment; note saved and still there on reopening; reload keeps the step; lost reply shown as
@@ -49,15 +52,17 @@ Damage-claim evidence and assessment are covered by tests, not clicked through i
 ## Not verified
 
 - The full evaluation suite has not been run with the live model on this branch.
-- Nothing from M7 has run on Vercel or Neon.
 - No screen-reader or real-device check.
-- The new routes have had no independent security review.
+- No human security review of the new routes. A read-only automated review of the release
+  (authorization, money safety, deployability) found no blockers.
 
 ## Remaining
 
-1. Merge and release, API first and then web, then check the live site.
-2. Write the post-mortem section of the README (to be written by the author).
-3. Set the GitHub description and topics, and pin the repository.
+1. Fix: after choosing a chaos order, a decision preview clicked within about a second can be
+   discarded by a redraw; clicking again works.
+2. Fix: a cash-on-delivery test order that is not yet delivered still records a captured payment.
+3. Write the post-mortem section of the README (to be written by the author).
+4. Set the GitHub description and topics, and pin the repository.
 
 ## Security review
 
