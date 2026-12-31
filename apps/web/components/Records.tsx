@@ -28,11 +28,11 @@ export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: stri
   return (
     <div className="space-y-4">
       <Panel title="Refunds">
-        <Table head={["Refund", "Order", "Amount", "Status", "Transaction / reconciliation", "Attempts"]}>
+        <Table head={["Refund", "Order", "Amount", "Status", "Transaction", "Attempts"]}>
           {data.refunds.map((refund) => (
             <tr key={refund.quote_id}>
-              <td className="whitespace-nowrap">{refund.number}</td>
-              <td className="whitespace-nowrap">{refund.order_number}</td>
+              <td>{refund.number}</td>
+              <td>{refund.order_number}</td>
               <td>{rupees(refund.amount)}</td>
               <td>
                 <Badge value={refund.status} />
@@ -41,7 +41,7 @@ export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: stri
                 {refund.transaction_state && <Badge value={refund.transaction_state} />}
                 {refund.reconciliation && (
                   <span className="block text-xs text-ink/55">
-                    {refund.reconciliation.replaceAll("_", " ").toLowerCase()}
+                    reconciliation: {refund.reconciliation.replaceAll("_", " ").toLowerCase()}
                   </span>
                 )}
               </td>

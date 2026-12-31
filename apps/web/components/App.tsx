@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, type Config, type Dashboard } from "@/lib/api";
 
@@ -22,26 +22,36 @@ export function App() {
   const [caseId, setCaseId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Null until the API has said whether this browser has a session. It may still be waking up,
+  // so every refresh asks again until it answers.
+  const signedIn = useRef<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const next = await api<Dashboard>("/api/dashboard");
-      setData(next);
-      setTick((current) => current + 1);
+      if (signedIn.current === null) {
+        const found = await api<Config>("/api/config");
+        setConfig(found);
+        signedIn.current ??= found.session;
+      }
+      if (signedIn.current) {
+        setData(await api<Dashboard>("/api/dashboard"));
+        setTick((current) => current + 1);
+      }
+      setProblem(null);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) setData(null);
-      else setNotice((failure as Error).message);
+      if (failure instanceof ApiError && failure.status === 401) {
+        signedIn.current = false;
+        setData(null);
+      } else setProblem((failure as Error).message);
     } finally {
       setLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    api<Config>("/api/config")
-      .then(setConfig)
-      .catch(() => setConfig(null));
     const first = setTimeout(refresh, 0);
     const timer = setInterval(refresh, REFRESH_MS);
     return () => {
@@ -68,6 +78,7 @@ export function App() {
   async function become(role: string, ref: string, senior = false, turns: string[] = []) {
     // A scenario or another customer starts a new conversation. A change of role does not.
     const fresh = ref !== customer || turns.length > 0;
+    if (fresh) setCaseId(null); // the open trace belongs to the previous conversation
     await api("/api/persona", "POST", { role, customer: ref, senior, fresh });
     // Read the new identity before changing the script, so the chat remounts once.
     const next = await api<Dashboard>("/api/dashboard");
@@ -82,6 +93,7 @@ export function App() {
   const start = () =>
     run(async () => {
       await api("/api/session", "POST");
+      signedIn.current = true;
       window.sessionStorage.clear();
       setReviewing(null);
       setCaseId(null);
@@ -166,7 +178,6 @@ export function App() {
                   await api("/api/chaos", "PUT", { enabled: true });
                 }
                 await become("CUSTOMER", preset.customer, false, preset.turns);
-                setCaseId(null);
               });
             }}
           >
@@ -207,9 +218,9 @@ export function App() {
         </button>
         <span className="text-ink/55">Business date {data.business_date}</span>
       </div>
-      {notice && (
+      {(notice ?? problem) && (
         <p role="status" className="rounded-md bg-sky-100 p-2 text-sm text-sky-900">
-          {notice}
+          {notice ?? problem}
         </p>
       )}
 

@@ -100,7 +100,7 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | Method and path | Who | Purpose |
 |---|---|---|
 | `GET /healthz`, `GET /readyz` | anyone | liveness; database readiness |
-| `GET /api/config` | anyone | model mode, demo customers, presets |
+| `GET /api/config` | anyone | model mode, demo customers, presets, whether you have a session |
 | `POST /api/session` | anyone | a private copy of the demo data |
 | `POST /api/persona` | session | act as a customer or a reviewer |
 | `POST /api/chat` | customer | one complaint message (up to 1000 characters) |

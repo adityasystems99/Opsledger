@@ -185,8 +185,9 @@ def build_router(services: Services) -> APIRouter:
         return {"role": who.role, "customer": persona.customer or "C30"}
 
     @router.get("/config")
-    def config() -> dict[str, Any]:
+    def config(request: Request) -> dict[str, Any]:
         return {
+            "session": services.sessions.read(request) is not None,
             "model": services.model_name,
             "live_model": bool(services.groq_key),
             "customers": [{"ref": c.ref, "name": c.name, "tier": c.tier.value}

@@ -4,6 +4,7 @@
 export type Role = "CUSTOMER" | "REVIEWER";
 
 export type Config = {
+  session: boolean;
   model: string;
   live_model: boolean;
   customers: { ref: string; name: string; tier: string }[];

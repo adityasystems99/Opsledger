@@ -31,7 +31,7 @@ def quote_reply(result: CheckEligibilityResult) -> str:
         note = f" {held} unit(s) are held until there is evidence for them." if held else ""
         return (
             f"You are eligible for a refund of {rupees(result.amount)} ({', '.join(parts)}). "
-            f"{reasons}.{note} A reviewer must approve it before any money moves; nothing has "
+            f"{reasons[:1].upper()}{reasons[1:]}.{note} A reviewer must approve it before any money moves; nothing has "
             f"been refunded yet.{_cites(result.citations)}"
         )
     if decision == "NEEDS_INFO":

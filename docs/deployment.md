@@ -50,7 +50,7 @@ there is no CORS to configure.
 
 ## Verify the live app
 
-Open the Vercel URL, start a demo, and run these presets through to the end: the kettle
+Open the Vercel URL, choose *Open live platform*, start a demo, and run these presets through to the end: the kettle
 return (approve it), both chaos scenarios, one injection test and one unanswerable question.
 The reviewer view must show "6 checks pass". Only then call it deployed.
 

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, ApiError, rupees, type Dashboard } from "@/lib/api";
+import { api, ApiError, rupees, type Config, type Dashboard } from "@/lib/api";
 
 import { Records } from "./Records";
 import { TracePanel } from "./TracePanel";
@@ -17,15 +17,25 @@ export function Ledger() {
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
 
+  const signedIn = useRef<boolean | null>(null); // null until the API has answered
+
   const load = useCallback(async () => {
     try {
-      setData(await api<Dashboard>("/api/dashboard"));
-      setStatus("ready");
+      if (signedIn.current === null) {
+        const { session } = await api<Config>("/api/config");
+        signedIn.current ??= session;
+      }
+      if (signedIn.current) {
+        setData(await api<Dashboard>("/api/dashboard"));
+        setTick((current) => current + 1);
+      }
+      setStatus(signedIn.current ? "ready" : "none");
       setError(null);
-      setTick((current) => current + 1);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) setStatus("none");
-      else setError((failure as Error).message);
+      if (failure instanceof ApiError && failure.status === 401) {
+        signedIn.current = false;
+        setStatus("none");
+      } else setError((failure as Error).message);
     }
   }, []);
 
@@ -42,6 +52,7 @@ export function Ledger() {
     setBusy(true);
     try {
       await api(path, "POST", body);
+      signedIn.current = true;
       await load();
     } catch (failure) {
       setError((failure as Error).message);

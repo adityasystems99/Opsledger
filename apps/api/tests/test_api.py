@@ -30,7 +30,9 @@ def post(client: TestClient, path: str, body: dict[str, Any] | None = None) -> A
 def test_complaint_to_verified_refund_over_http(client: TestClient) -> None:
     assert client.get("/api/dashboard").status_code == 401
     assert client.post("/api/session").status_code == 403  # no request header
+    assert client.get("/api/config").json()["session"] is False
     assert post(client, "/api/session").status_code == 200
+    assert client.get("/api/config").json()["session"] is True
 
     reply = post(client, "/api/chat", {"message": "Return the kettle on ORD-1033."}).json()
     assert (reply["decision"], reply["amount"]) == ("ELIGIBLE", "1433.82")
