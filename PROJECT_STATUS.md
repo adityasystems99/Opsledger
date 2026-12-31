@@ -30,13 +30,16 @@ Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deploy
 
 Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
-The full suite last ran before two later backend changes (the tool-call limit, then the
-clause endpoint and the quote in chat replies). After them: lint and types clean, API and
-health tests passed (10). The web app now has `/`, `/app` and `/ledger`, rechecked in
-headless Edge: live complaint to executed refund, both chaos scenarios, three injection
-presets, conversation kept across pages, no sideways scrolling at 390 px, reduced motion.
-The live journey ran before three small display fixes. Not done: a screen-reader or
-real-device check. One expected 401 shows in the browser console before a demo starts.
+The full suite last ran before the later backend changes (tool-call limit, clause endpoint,
+quote in chat replies, session state in the config). After them: lint and types clean, 22
+agent, API and health tests passed, offline evaluations 15/15 and 5/5.
+
+The web app now has `/`, `/app` and `/ledger`. Checked in headless Edge: live complaint to
+executed refund, both chaos scenarios, three injection presets with no refund created,
+conversation kept across pages, recovery when the API starts late, no sideways scrolling at
+390 px, reduced motion, and no console errors. The live-model journey ran before the last
+display and session fixes; the others ran after them. Not done: a screen-reader or
+real-device check.
 
 ## Security review
 

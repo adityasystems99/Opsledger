@@ -18,6 +18,7 @@ def _cites(ids: tuple[str, ...] | list[str]) -> str:
 
 def quote_reply(result: CheckEligibilityResult) -> str:
     reasons = "; ".join(result.reasons)
+    opening = reasons[:1].upper() + reasons[1:]
     decision = result.decision.value if result.decision else ""
     if decision in ("ELIGIBLE", "PARTIAL"):
         parts = [f"{line.quantity} x {line.name} {rupees(line.amount)}" for line in result.lines]
@@ -31,7 +32,7 @@ def quote_reply(result: CheckEligibilityResult) -> str:
         note = f" {held} unit(s) are held until there is evidence for them." if held else ""
         return (
             f"You are eligible for a refund of {rupees(result.amount)} ({', '.join(parts)}). "
-            f"{reasons[:1].upper()}{reasons[1:]}.{note} A reviewer must approve it before any money moves; nothing has "
+            f"{opening}.{note} A reviewer must approve it before any money moves; nothing has "
             f"been refunded yet.{_cites(result.citations)}"
         )
     if decision == "NEEDS_INFO":
