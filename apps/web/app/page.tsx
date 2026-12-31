@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CurtainSection } from "@/components/landing/Curtain";
 import { Flow } from "@/components/landing/Flow";
 import { GlassOverlay } from "@/components/landing/GlassOverlay";
 import { Showcase } from "@/components/landing/Showcase";
@@ -43,15 +44,15 @@ export default function Home() {
   return (
     <main>
       <GlassOverlay />
-      <section className="bg-night-glow text-white">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 pb-28 pt-16 lg:grid-cols-[1.25fr_1fr] lg:pt-24">
+      <section data-surface="olive">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-16 lg:grid-cols-[1.25fr_1fr] lg:pt-24">
           <div className="rise">
             <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-cyan">
               <Icon name="shield" className="h-3.5 w-3.5" />
               Complaint resolution · Transaction safety
             </p>
-            <h1 className="mt-6 font-display text-5xl font-extrabold leading-[1.04] tracking-tight sm:text-7xl">
-              Every transaction leaves <span className="text-gradient">evidence.</span>
+            <h1 className="display-xl mt-6 font-display font-extrabold tracking-tight">
+              Every transaction leaves <span className="text-(--accent)">evidence.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/75">
               AI reads the complaint and explains the answer. Rules compute the money. A person
@@ -68,7 +69,7 @@ export default function Home() {
             </div>
             <p className="mt-6 text-sm text-white/55">All data is synthetic. No real money moves.</p>
           </div>
-          <figure className="rise rounded-card border border-white/15 bg-white p-6 text-ink shadow-pop">
+          <figure className="paper rise rounded-card border border-white/15 bg-white p-6 text-ink shadow-2xl">
             <figcaption className="flex items-center justify-between gap-2">
               <span className="font-display text-sm font-bold">One refund, step by step</span>
               <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
@@ -95,80 +96,86 @@ export default function Home() {
         </div>
       </section>
 
-      <section aria-label="At a glance" className="mx-auto -mt-14 max-w-7xl px-4">
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-4">
-          {FACTS.map(([figure, label]) => (
-            <div key={label} className="flex flex-col-reverse justify-end bg-surface p-5">
-              <dt className="text-sm text-muted">{label}</dt>
-              <dd className="font-display text-4xl font-extrabold tracking-tight text-brand">{figure}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      <CurtainSection surface="sand" from="olive">
+        <section aria-label="At a glance" className="mx-auto max-w-7xl px-4 pt-14">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-4">
+            {FACTS.map(([figure, label]) => (
+              <div key={label} className="flex flex-col-reverse justify-end bg-surface p-5">
+                <dt className="text-sm text-muted">{label}</dt>
+                <dd className="font-display text-4xl font-extrabold tracking-tight text-brand">{figure}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-      <section id="architecture" className="mx-auto max-w-7xl scroll-mt-20 px-4 py-20">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand">How it works</p>
-        <h2 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
-          From complaint to verified resolution
-        </h2>
-        <p className="mb-8 mt-2 text-muted">Select a step to see what happens there.</p>
-        <Flow />
-      </section>
+        <section id="architecture" className="mx-auto max-w-7xl scroll-mt-20 px-4 py-20">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand">How it works</p>
+          <h2 className="display-lg mt-1 font-display font-extrabold tracking-tight">
+            From complaint to verified resolution
+          </h2>
+          <p className="mb-8 mt-2 text-muted">Select a step to see what happens there.</p>
+          <Flow />
+        </section>
+      </CurtainSection>
 
       <Showcase />
 
-      <section className="mx-auto max-w-7xl px-4 py-20">
-        <h2 className="mb-8 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
-          Engineering principles
-        </h2>
-        <dl className="grid gap-4 sm:grid-cols-2">
-          {PRINCIPLES.map(([icon, title, text]) => (
-            <div key={title} className="rounded-card border border-line bg-surface p-6 shadow-card">
-              <dt className="flex items-center gap-3 font-display text-lg font-bold">
-                <span className="rounded-xl bg-brand-soft p-2.5 text-brand">
-                  <Icon name={icon} className="h-5 w-5" />
-                </span>
-                {title}
-              </dt>
-              <dd className="mt-3 text-muted">{text}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section className="bg-night-glow text-white">
-        <div className="mx-auto max-w-7xl px-4 py-20">
-          <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Security and reliability
+      <CurtainSection surface="sand" from="terracotta">
+        <section className="mx-auto max-w-7xl px-4 py-20">
+          <h2 className="display-lg mb-8 font-display font-extrabold tracking-tight">
+            Engineering principles
           </h2>
-          <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {SAFEGUARDS.map(([icon, title, text]) => (
-              <li key={title} className="rounded-card border border-white/15 bg-white/5 p-5">
-                <Icon name={icon} className="h-6 w-6 text-cyan" />
-                <h3 className="mt-3 font-display font-bold">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-white/70">{text}</p>
-              </li>
+          <dl className="grid gap-4 sm:grid-cols-2">
+            {PRINCIPLES.map(([icon, title, text]) => (
+              <div key={title} className="rounded-card border border-line bg-surface p-6 shadow-card">
+                <dt className="flex items-center gap-3 font-display text-lg font-bold">
+                  <span className="rounded-xl bg-brand-soft p-2.5 text-brand">
+                    <Icon name={icon} className="h-5 w-5" />
+                  </span>
+                  {title}
+                </dt>
+                <dd className="mt-3 text-muted">{text}</dd>
+              </div>
             ))}
-          </ul>
-          <div className="mt-16 text-center">
-            <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
-              See it refuse, retry and reconcile.
+          </dl>
+        </section>
+      </CurtainSection>
+
+      <CurtainSection surface="olive" from="sand">
+        <section>
+          <div className="mx-auto max-w-7xl px-4 py-20">
+            <h2 className="display-lg font-display font-extrabold tracking-tight">
+              Security and reliability
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-white/70">
-              Ready-made scenarios cover policy conflicts, injection attempts and provider failures.
-            </p>
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Link href="/app" className={solid}>
-                Open live platform
-                <Icon name="arrow" />
-              </Link>
-              <Link href="/ledger" className={outline}>
-                Inspect the ledger
-              </Link>
+            <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {SAFEGUARDS.map(([icon, title, text]) => (
+                <li key={title} className="rounded-card border border-white/15 bg-white/5 p-5">
+                  <Icon name={icon} className="h-6 w-6 text-cyan" />
+                  <h3 className="mt-3 font-display font-bold">{title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-white/70">{text}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-16 text-center">
+              <h2 className="display-lg font-display font-extrabold tracking-tight">
+                See it refuse, retry and reconcile.
+              </h2>
+              <p className="mx-auto mt-3 max-w-xl text-white/70">
+                Ready-made scenarios cover policy conflicts, injection attempts and provider failures.
+              </p>
+              <div className="mt-8 flex flex-wrap justify-center gap-3">
+                <Link href="/app" className={solid}>
+                  Open live platform
+                  <Icon name="arrow" />
+                </Link>
+                <Link href="/ledger" className={outline}>
+                  Inspect the ledger
+                </Link>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </CurtainSection>
     </main>
   );
 }

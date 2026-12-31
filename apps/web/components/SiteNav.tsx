@@ -2,16 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useRef } from "react";
 
 import { LINKS } from "@/lib/nav";
 
 import { Logo } from "./icons";
 import { cx } from "./ui";
+import { useNavSurface } from "./useNavSurface";
 
 export function SiteNav() {
   const path = usePathname();
+  const header = useRef<HTMLElement>(null);
+  const surface = useNavSurface(header, path);
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-surface/85 backdrop-blur-md">
+    <header
+      ref={header}
+      data-nav={surface}
+      className="sticky top-0 z-40 border-b border-(--nav-line) bg-(--nav-bg) text-(--nav-fg) backdrop-blur-md transition-colors duration-300"
+    >
       <nav
         aria-label="Main"
         className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2"
@@ -28,7 +36,9 @@ export function SiteNav() {
                 aria-current={path === href ? "page" : undefined}
                 className={cx(
                   "block rounded-lg px-3 py-2 transition-colors",
-                  path === href ? "bg-brand-soft text-brand" : "text-muted hover:text-ink",
+                  path === href
+                    ? "bg-(--nav-active-bg) text-(--nav-active-fg)"
+                    : "text-(--nav-link) hover:text-(--nav-fg)",
                 )}
               >
                 {label}

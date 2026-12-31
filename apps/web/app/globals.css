@@ -32,6 +32,68 @@
   --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Editorial surfaces for the overview page. The live platform and ledger use none of them. */
+:root {
+  --surface-sand: #efe6d4;
+  --surface-olive: #2f3a22;
+  --surface-terracotta: #a8441f;
+  --ink-dark: #1c1a14;
+  --ink-light: #fbf6ea;
+  --accent: #d7f75b;
+  --nav-bg: color-mix(in srgb, var(--color-surface) 85%, transparent);
+  --nav-fg: var(--color-ink);
+  --nav-line: var(--color-line);
+  --nav-link: var(--color-muted);
+  --nav-active-bg: var(--color-brand-soft);
+  --nav-active-fg: var(--color-brand);
+}
+/* Re-points the design tokens, so existing utility classes take the new colours. */
+[data-surface] {
+  --color-ink: var(--ink-dark);
+  --color-muted: #5c5545;
+  --color-line: #ddd1b8;
+  --color-canvas: #f8f3e8;
+  --color-sunken: #ece3d0;
+  --color-brand: #a8441f;
+  --color-brand-soft: #f6e3da;
+  --color-cyan: var(--accent);
+  background-color: var(--surface);
+  color: var(--fg);
+}
+[data-surface="sand"] {
+  --surface: var(--surface-sand);
+  --fg: var(--ink-dark);
+  --mark: var(--color-brand);
+}
+[data-surface="olive"] {
+  --surface: var(--surface-olive);
+  --fg: var(--ink-light);
+  --mark: var(--accent);
+}
+[data-surface="terracotta"] {
+  --surface: var(--surface-terracotta);
+  --fg: var(--ink-light);
+  --mark: var(--ink-light);
+}
+header[data-nav] {
+  --nav-fg: var(--ink-light);
+  --nav-line: transparent;
+  --nav-link: var(--ink-light);
+  --nav-active-bg: color-mix(in srgb, var(--nav-fg) 16%, transparent);
+  --nav-active-fg: var(--nav-fg);
+}
+header[data-nav="sand"] {
+  --nav-bg: var(--surface-sand);
+  --nav-fg: var(--ink-dark);
+  --nav-link: var(--ink-dark);
+}
+header[data-nav="olive"] {
+  --nav-bg: var(--surface-olive);
+}
+header[data-nav="terracotta"] {
+  --nav-bg: var(--surface-terracotta);
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -41,6 +103,43 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
+}
+/* Unlayered, so these win over the default indigo ring on coloured backgrounds. */
+[data-surface] :focus-visible {
+  outline-color: var(--fg);
+}
+header[data-nav] :focus-visible {
+  outline-color: var(--nav-fg);
+}
+/* A light card on a coloured surface. */
+[data-surface] .paper {
+  color: var(--ink-dark);
+}
+[data-surface] .paper :focus-visible {
+  outline-color: var(--ink-dark);
+}
+.curtain-panel {
+  background-color: var(--surface);
+}
+/* A focused control is never hidden behind a half-open curtain. */
+.curtain-panel:focus-within {
+  clip-path: none !important;
+}
+/* Static stand-in for the WebGL lens. */
+.glass-fallback {
+  position: fixed;
+  right: -5rem;
+  top: 22vh;
+  z-index: 30;
+  width: 18rem;
+  aspect-ratio: 1;
+  border-radius: 38%;
+  border: 1px solid rgb(255 247 230 / 0.22);
+  background: linear-gradient(140deg, rgb(255 219 158 / 0.14), transparent 65%);
+  pointer-events: none;
+}
+canvas[data-state="on"] + .glass-fallback {
+  display: none;
 }
 dialog::backdrop {
   background: rgb(11 15 44 / 0.6);
@@ -59,6 +158,21 @@ dialog::backdrop {
   background-image: linear-gradient(92deg, #67e8f9, #a5b4fc 48%, #e9a8fb);
   background-clip: text;
   color: transparent;
+}
+
+/* Fluid headings. The padding keeps descenders and clipped gradients whole. */
+@utility display-xl {
+  font-size: clamp(2.5rem, 1.4rem + 4.6vw, 4.5rem);
+  line-height: 1.08;
+  padding-bottom: 0.08em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+@utility display-lg {
+  font-size: clamp(1.875rem, 1.45rem + 1.7vw, 2.75rem);
+  line-height: 1.15;
+  padding-bottom: 0.08em;
+  text-wrap: balance;
 }
 
 @keyframes rise {

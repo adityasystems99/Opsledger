@@ -5,6 +5,8 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
+import { RAIL_QUERY } from "@/lib/motion";
+
 import { Icon, type IconName } from "../icons";
 
 const PANELS = [
@@ -52,7 +54,7 @@ export function Showcase() {
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
     const media = gsap.matchMedia();
-    media.add("(min-width: 1024px) and (prefers-reduced-motion: no-preference)", () => {
+    media.add(RAIL_QUERY, () => {
       const track = rail.current;
       if (!track?.parentElement) return;
       const distance = () => track.scrollWidth - (track.parentElement?.clientWidth ?? 0);
@@ -73,17 +75,17 @@ export function Showcase() {
   }, []);
 
   return (
-    <section ref={root} aria-label="Capabilities" className="overflow-hidden border-y border-line bg-surface py-16">
+    <section ref={root} aria-label="Capabilities" data-surface="terracotta" className="overflow-clip py-16 lg:motion-safe:min-h-[calc(100dvh-4.0625rem)]">
       <div className="mx-auto max-w-7xl px-4">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand">What is protected</p>
-        <h2 className="mb-8 mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-(--mark)">What is protected</p>
+        <h2 className="display-lg mb-8 mt-1 font-display font-extrabold tracking-tight">
           Five places a refund can go wrong, closed.
         </h2>
         <div ref={rail} className="flex flex-col gap-5 lg:motion-safe:w-max lg:motion-safe:flex-row">
           {PANELS.map((panel, index) => (
             <article
               key={panel.title}
-              className="flex shrink-0 flex-col rounded-card border border-line bg-canvas p-7 transition hover:border-brand hover:shadow-pop lg:motion-safe:w-[30rem]"
+              className="paper flex shrink-0 flex-col rounded-card border border-line bg-canvas p-7 transition hover:border-brand hover:shadow-pop lg:motion-safe:w-[30rem]"
             >
               <p className="flex items-center gap-3 text-sm font-bold text-brand">
                 <span className="rounded-xl bg-brand p-2.5 text-white">
