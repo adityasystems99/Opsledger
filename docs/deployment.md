@@ -31,8 +31,10 @@ Vercel CLI and are not linked to GitHub, so a push does not deploy.
 4. Set these variables on the API project. `DATABASE_URL` is the same URL with the user
    `opsledger_app` and `APP_DB_PASSWORD`. `SESSION_SECRET` and `CAPABILITY_SECRET` are random,
    and both must be set so that every instance agrees. Also `COOKIE_SECURE=true`,
-   `PROXY_HOPS=1` and, optionally, `GROQ_API_KEY`, `GROQ_MODEL` and `GROQ_FALLBACK_MODEL`. Never give the API the
-   owner URL.
+   `PROXY_HOPS=1` and, optionally, `GROQ_API_KEY`, `GROQ_MODEL` and `GROQ_FALLBACK_MODEL`. Never use the owner login as
+   `DATABASE_URL`; its one use in the API is the cleanup described under the limits below.
+   Neon's Marketplace integration also adds the owner URL to the project as `NEON_...`
+   variables, which the app does not read.
 5. In `apps/api`, run `npx vercel deploy --prod` and check that `/readyz` returns `ready`.
 6. Set `API_ORIGIN` on the web project to the API's address, then run the same command in
    `apps/web`. `API_ORIGIN` is read at build time.
