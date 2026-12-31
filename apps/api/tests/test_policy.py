@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.enums import ConflictResolution
 from app.policy.corpus import (
+    ConflictDecl,
     CorpusError,
     DocumentSource,
     lint_corpus,
@@ -73,6 +74,11 @@ def test_every_clause_has_the_required_metadata() -> None:
 
 def test_prose_states_every_parameter_the_rules_will_read() -> None:
     assert lint_corpus(DOCS) == []
+
+
+NEW_CONFLICT = ConflictDecl(
+    clause="POL-01-2.4", resolution=ConflictResolution.PRIORITY, note="added after recording"
+)
 
 
 def _with_clause(
@@ -262,6 +268,34 @@ def test_equal_priority_and_specificity_clash_is_unresolved_even_if_undeclared()
     assert result.conflicts[0].kind == ConflictKind.PARAMETER_CLASH
 
 
+def test_a_regional_addendum_replaces_the_rule_only_in_its_region() -> None:
+    remote_only = dataclasses.replace(
+        CLAUSES["POL-01-A1.1"],
+        clause_id="POL-01-Z1.1",
+        section="Z1.1",
+        region="IN-REMOTE",
+        effective_from=date(2027, 1, 1),
+        parameters={"return_window_days": 10},
+        supersedes=("POL-01-A1.1",),
+    )
+    resolver = PolicyResolver([*CLAUSES.values(), remote_only])
+    found = {
+        region: resolver.resolve(date(2027, 2, 1), scope(region=region))
+        .parameter("return_window_days")
+        .value
+        for region in ("IN-REMOTE", "IN-METRO")
+    }
+    assert found == {"IN-REMOTE": 10, "IN-METRO": 15}
+
+
+def test_an_unresolved_conflict_leaves_no_parameter_resolved() -> None:
+    """POL-10-2.5 escalates the whole case, so no part of it may look decided."""
+    result = RESOLVER.resolve(date(2026, 12, 18), scope(category="PERISHABLE", reason="DAMAGED"))
+    assert result.has_unresolved_conflict
+    found = result.parameter("returnable")
+    assert (found.status, found.value) == (ParameterStatus.UNRESOLVED, None)
+
+
 def test_insufficient_evidence_rules_require_escalation() -> None:
     result = RESOLVER.resolve(date(2026, 12, 18), scope(reason="DAMAGED"))
     assert "POL-04-1.3" in result.applicable_ids
@@ -402,6 +436,59 @@ def test_a_new_version_can_be_added_without_touching_history(db: Session) -> Non
         assert (
             resolver.resolve(on, HOME_CHANGE_OF_MIND).parameter("return_window_days").value == days
         )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"supersedes": ("POL-01-2.1", "POL-01-2.2")},
+        {"references": ("POL-01-2.4",)},
+        {"conflicts_with": (NEW_CONFLICT,)},
+    ],
+    ids=["supersedes", "references", "conflicts_with"],
+)
+def test_a_recorded_clause_cannot_gain_a_relationship(
+    db: Session, change: dict[str, object]
+) -> None:
+    """It would carry the old recorded date and change what past decisions resolve to."""
+    clause = CLAUSES["POL-01-A1.1"]
+    key, added = next(iter(change.items()))
+    merged = tuple(dict.fromkeys((*getattr(clause, key), *added)))  # type: ignore[misc]
+    before = scalar(db, "SELECT count(*) FROM policy_relationships")
+    with pytest.raises(PolicyHistoryError, match="immutable"):
+        ingest_corpus(db, _with_clause(DOCS, "POL-01-A1.1", **{key: merged}))
+    assert scalar(db, "SELECT count(*) FROM policy_relationships") == before
+
+
+def _without_addendum(docs: list[DocumentSource]) -> list[DocumentSource]:
+    return [
+        dataclasses.replace(
+            d,
+            versions=tuple(v for v in d.versions if v.number != 3),
+            clauses=tuple(c for c in d.clauses if c.version != 3),
+        )
+        if d.document_id == "POL-01"
+        else d
+        for d in docs
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("docs", "missing"),
+    [
+        (_without_addendum(DOCS), "POL-01-A1.1"),
+        (_with_clause(DOCS, "POL-01-A1.1", supersedes=()), "POL-01-A1.1->POL-01-2.1"),
+        (DOCS[:-1], "POL-10"),
+    ],
+    ids=["version", "relationship", "document"],
+)
+def test_recorded_history_cannot_be_dropped_from_the_files(
+    db: Session, docs: list[DocumentSource], missing: str
+) -> None:
+    with pytest.raises(PolicyHistoryError, match=missing):
+        ingest_corpus(db, docs)
 
 
 @pytest.mark.integration

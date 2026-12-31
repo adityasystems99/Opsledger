@@ -1,9 +1,10 @@
 """Load the policy corpus into PostgreSQL without ever rewriting history.
 
 Ingestion is idempotent: unchanged documents are a no-op. A clause, version or document that
-already exists with different content or metadata is refused with ``PolicyHistoryError``,
-because policy history must stay auditable. To change a rule, publish a new version whose
-clauses SUPERSEDE the old ones (see POL-01 Addendum A).
+already exists with different content, metadata or relationships, or that is missing from the
+files, is refused with ``PolicyHistoryError``, because policy history must stay auditable. To
+change a rule, publish a new version whose clauses SUPERSEDE the old ones (see POL-01
+Addendum A).
 """
 
 from __future__ import annotations
@@ -162,7 +163,9 @@ def ingest_corpus(session: Session, docs: list[DocumentSource]) -> IngestReport:
                 report.unchanged_clauses += 1
             clause_rows[c.clause_id] = crow
     session.flush()
+    _refuse_dropped_history(session, docs)
 
+    created = set(report.created_clause_ids)
     for doc in docs:
         for c in doc.clauses:
             edges: list[tuple[str, PolicyRelationshipType, dict[str, Any]]] = []
@@ -185,6 +188,13 @@ def ingest_corpus(session: Session, docs: list[DocumentSource]) -> IngestReport:
                 }
                 existing = session.get(PolicyRelationship, rel_id)
                 if existing is None:
+                    if c.clause_id not in created:
+                        # It would be stamped with the clause's old recorded_at.
+                        raise PolicyHistoryError(
+                            f"clause {c.clause_id} is already recorded without "
+                            f"{rel_type.value} {target}. Recorded policy history is immutable: "
+                            "declare the relationship on a clause of a new version."
+                        )
                     session.add(
                         PolicyRelationship(
                             id=rel_id,
@@ -199,6 +209,49 @@ def ingest_corpus(session: Session, docs: list[DocumentSource]) -> IngestReport:
                     _compare("relationship", f"{c.clause_id}->{target}", vars(existing), fields)
     session.flush()
     return report
+
+
+def _refuse_dropped_history(session: Session, docs: list[DocumentSource]) -> None:
+    """Everything recorded must still be in the files, or the two would silently diverge."""
+    source, target = aliased(PolicyClause), aliased(PolicyClause)
+    recorded = {
+        *session.scalars(select(PolicyDocument.document_id)),
+        *(
+            f"{document_id}@v{number}"
+            for document_id, number in session.execute(
+                select(PolicyDocument.document_id, PolicyVersion.version_number).join(
+                    PolicyVersion, PolicyVersion.policy_document_id == PolicyDocument.id
+                )
+            )
+        ),
+        *session.scalars(select(PolicyClause.clause_id)),
+        *(
+            f"{a}->{b} {kind}"
+            for a, b, kind in session.execute(
+                select(source.clause_id, target.clause_id, PolicyRelationship.relationship_type)
+                .join(source, source.id == PolicyRelationship.source_clause_id)
+                .join(target, target.id == PolicyRelationship.target_clause_id)
+            )
+        ),
+    }
+    incoming = {
+        *(d.document_id for d in docs),
+        *(f"{d.document_id}@v{v.number}" for d in docs for v in d.versions),
+    }
+    for clause in (c for d in docs for c in d.clauses):
+        incoming.add(clause.clause_id)
+        for kind, targets in (
+            (PolicyRelationshipType.SUPERSEDES, clause.supersedes),
+            (PolicyRelationshipType.REFERENCES, clause.references),
+            (PolicyRelationshipType.CONFLICTS_WITH, [d.clause for d in clause.conflicts_with]),
+        ):
+            incoming.update(f"{clause.clause_id}->{t} {kind.value}" for t in targets)
+    dropped = sorted(recorded - incoming)
+    if dropped:
+        raise PolicyHistoryError(
+            f"recorded policy history is missing from the files: {', '.join(dropped)}. "
+            "Restore it (an older checkout cannot be ingested over a newer one)."
+        )
 
 
 def _conflict_fields(decl: ConflictDecl) -> dict[str, Any]:

@@ -123,6 +123,8 @@ class ResolvedPolicy:
         return any(c.resolution == ConflictResolution.UNRESOLVED for c in self.conflicts)
 
     def parameter(self, key: str) -> ParameterResolution:
+        """The governing value, or UNRESOLVED for every key while any conflict is unresolved:
+        the whole case is escalated (POL-10-2.5), so no part of it may look decided."""
         holders = [c for c in self.applicable if key in c.parameters]
         contenders = tuple(c.clause_id for c in holders)
         if not holders:
@@ -139,7 +141,7 @@ class ResolvedPolicy:
             ),
             None,
         )
-        if winner is None:
+        if winner is None or self.has_unresolved_conflict:
             return ParameterResolution(key, ParameterStatus.UNRESOLVED, None, None, contenders)
         return ParameterResolution(
             key, ParameterStatus.RESOLVED, winner.parameters[key], winner.clause_id, contenders
@@ -189,7 +191,8 @@ class PolicyResolver:
         for clause in live:
             if not scope.admits(clause):
                 continue
-            by = [s for s in live if clause.clause_id in s.supersedes]
+            # A regional or tier-specific addendum replaces the rule only where it applies.
+            by = [s for s in live if clause.clause_id in s.supersedes and scope.admits(s)]
             if by:
                 superseded.extend(
                     Supersession(clause.clause_id, s.clause_id, s.effective_from) for s in by
