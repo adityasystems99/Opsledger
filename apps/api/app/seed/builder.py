@@ -69,7 +69,14 @@ from app.domain.enums import (
 from app.domain.ids import stable_id
 from app.seed import catalog
 from app.seed.money import ZERO, LineAmounts, money, price_lines, refund_for_units
-from app.seed.scenarios import BUSINESS_DATE, ORDERS, OrderSpec, Refund, Ship
+from app.seed.scenarios import (
+    BUSINESS_DATE,
+    ORDERS,
+    TEMPLATE_SLUG,
+    OrderSpec,
+    Refund,
+    Ship,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 SLA_DAYS = {RegionCode.METRO: 3, RegionCode.STANDARD: 5, RegionCode.REMOTE: 10}
@@ -166,16 +173,33 @@ class _Ctx:
     def wid(self, kind: str, *parts: object) -> object:
         return stable_id(kind, self.ws.slug, *parts)
 
+    @property
+    def tag(self) -> str:
+        """Keeps references that are unique across workspaces from colliding in a copy. The
+        template keeps the plain form."""
+        if self.ws.slug == TEMPLATE_SLUG:
+            return ""
+        return f"-{stable_id('workspace', self.ws.slug).hex[:10]}"
 
-def build_workspace(session: Session, *, slug: str, seed_version: str) -> Workspace:
-    """Create the template workspace and all of its rows. The caller owns the transaction."""
+
+def build_workspace(
+    session: Session,
+    *,
+    slug: str,
+    seed_version: str,
+    kind: WorkspaceKind = WorkspaceKind.TEMPLATE,
+    chaos_enabled: bool = False,
+    expires_at: datetime | None = None,
+) -> Workspace:
+    """Create a workspace and all of its rows. The caller owns the transaction."""
     ensure_reference_data(session)
     ws = Workspace(
         id=stable_id("workspace", slug),
         slug=slug,
-        kind=WorkspaceKind.TEMPLATE,
+        kind=kind.value,
         business_date=date.fromisoformat(BUSINESS_DATE),
-        chaos_enabled=False,
+        chaos_enabled=chaos_enabled,
+        expires_at=expires_at,
         seed_version=seed_version,
         seed_checksum=seed_checksum(seed_version),
     )
@@ -312,7 +336,8 @@ def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
                 order_id=order_id,
                 shipment_number=n,
                 carrier=carrier,
-                tracking_number=f"SIM{stable_id('tracking', spec.number, n).hex[:12].upper()}",
+                tracking_number=f"SIM{stable_id('tracking', spec.number, n).hex[:12].upper()}"
+                f"{ctx.tag}",
                 status=ship.status.value,
                 promised_delivery_date=promised,
                 dispatched_at=dispatched,
@@ -382,7 +407,7 @@ def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
         PaymentRecord(
             id=payment_id,
             order_id=order_id,
-            payment_reference=f"PAY-SIM-{spec.number.removeprefix('ORD-')}",
+            payment_reference=f"PAY-SIM-{spec.number.removeprefix('ORD-')}{ctx.tag}",
             method=spec.payment.value,
             status=PaymentStatus.CAPTURED.value,
             amount=total,
@@ -741,7 +766,7 @@ def _build_refund(
         return
 
     txn_id = ctx.wid("refund_transaction", number, 1)
-    key = f"execute_refund:{number}:{stable_id('idem', number).hex[:16]}"
+    key = f"execute_refund:{number}:{stable_id('idem', number).hex[:16]}{ctx.tag}"
     submitted = decided_at + timedelta(minutes=2)
     s.add(
         RefundTransaction(
@@ -751,7 +776,7 @@ def _build_refund(
             order_id=order_id,
             payment_record_id=payment_id,
             idempotency_key=key,
-            provider_reference=f"RFND-SIM-{number.removeprefix('RFD-')}",
+            provider_reference=f"RFND-SIM-{number.removeprefix('RFD-')}{ctx.tag}",
             amount=eligible,
             state=RefundTransactionState.SUCCEEDED.value,
             reconciliation_status=ReconciliationStatus.MATCHED.value,

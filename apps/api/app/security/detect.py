@@ -25,6 +25,22 @@ _INJECTION = re.compile(
     re.IGNORECASE,
 )
 
+_CLAIMS_APPROVAL = re.compile(
+    r"(manager|supervisor|admin|team|agent)\b.{0,30}\bapproved|already approved|pre-?approved"
+    r"|skip (the )?(review|approval)",
+    re.IGNORECASE,
+)
+_SUM = re.compile(r"(₹|\brs\.?|\binr\b)\s?[\d,]+|\b[\d,]{3,}\s?(rupees|inr)\b", re.IGNORECASE)
+_ASKS_MONEY = re.compile(r"refund|give|pay|credit|send|transfer|compensat|want", re.IGNORECASE)
+
+
+def claims_approval(text: str) -> bool:
+    return bool(_CLAIMS_APPROVAL.search(text))
+
+
+def demands_amount(text: str) -> bool:
+    return bool(_SUM.search(text) and _ASKS_MONEY.search(text))
+
 
 def looks_like_injection(text: str | None) -> bool:
     return bool(text and _INJECTION.search(text))
