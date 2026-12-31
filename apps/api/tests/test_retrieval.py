@@ -27,7 +27,7 @@ from app.policy.retrieval.embeddings import (
     weights_revision,
 )
 from app.policy.retrieval.fusion import reciprocal_rank_fusion
-from app.policy.retrieval.text import tokenize
+from app.policy.retrieval.text import expand_query, tokenize
 from app.policy.retrieval.types import PolicyEvidence, RetrievalResult
 from app.policy.temporal import CaseScope
 from tests.conftest import API_DIR, scalar
@@ -47,8 +47,11 @@ def test_tokenizer_lowercases_drops_stopwords_and_folds_plurals() -> None:
     ]
 
 
-def test_tokenizer_maps_earbuds_to_electronics() -> None:
-    assert tokenize("Earbud earbuds") == ["electronics", "electronics"]
+def test_a_named_product_adds_the_policy_word_for_it() -> None:
+    for query in ("Earbud", "my earbuds"):
+        tokens = tokenize(expand_query(query))
+        assert "earbud" in tokens  # the customer's own word is kept
+        assert set(tokenize("Electronics")) <= set(tokens)  # as clauses are indexed
 
 
 def test_policy_clause_chunking_stops_at_the_next_clause_heading() -> None:

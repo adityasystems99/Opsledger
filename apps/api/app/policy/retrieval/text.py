@@ -70,11 +70,14 @@ STOPWORDS = frozenset(
     ]
 )
 
-SYNONYMS = {
-    "earbud": "electronics",
-}
-PRODUCT_CATEGORIES = {
-    "earbud": "ELECTRONICS",
+# Everyday product words -> the category words the policies use. Applied to queries only.
+CATEGORY_WORDS = {
+    "electronics": (
+        "camera charger earbud earphone gadget headphone headset laptop mobile phone "
+        "smartphone smartwatch speaker tablet television tv"
+    ),
+    "perishable": "bread cake flower food fruit grocery mango meat milk sweet vegetable",
+    "personal care": "cosmetic cream lipstick makeup perfume razor shampoo soap toothbrush trimmer",
 }
 
 
@@ -88,13 +91,11 @@ def _fold(word: str) -> str:
 
 
 def tokenize(text: str) -> list[str]:
-    return [
-        SYNONYMS.get(_fold(raw), _fold(raw))
-        for raw in _WORD.findall(text.lower())
-        if raw not in STOPWORDS
-    ]
+    return [_fold(w) for w in _WORD.findall(text.lower()) if w not in STOPWORDS]
 
 
-def inferred_category(text: str) -> str | None:
-    terms = {_fold(raw) for raw in _WORD.findall(text.lower())}
-    return next((category for term, category in PRODUCT_CATEGORIES.items() if term in terms), None)
+def expand_query(query: str) -> str:
+    """Append the policies' word for any product named, keeping the customer's own words."""
+    words = set(tokenize(query))
+    added = [term for term, products in CATEGORY_WORDS.items() if words & set(products.split())]
+    return " ".join([query, *added])

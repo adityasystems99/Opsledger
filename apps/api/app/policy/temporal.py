@@ -26,7 +26,14 @@ from enum import StrEnum
 from itertools import combinations
 from zoneinfo import ZoneInfo
 
-from app.domain.enums import ALL, ConflictResolution
+from app.domain.enums import (
+    ALL,
+    AccountTierCode,
+    ConflictResolution,
+    ProductCategory,
+    RefundReason,
+    RegionCode,
+)
 from app.policy.corpus import ClauseSource, ParamValue
 
 INDIA = ZoneInfo("Asia/Kolkata")
@@ -43,6 +50,14 @@ def in_force(clause: ClauseSource, on: date) -> bool:
     return clause.effective_from <= on and (clause.effective_to is None or on < clause.effective_to)
 
 
+SCOPE_VALUES: dict[str, tuple[str, ...]] = {
+    "region": tuple(RegionCode),
+    "tier": tuple(AccountTierCode),
+    "category": tuple(ProductCategory),
+    "reason": tuple(RefundReason),
+}
+
+
 @dataclass(frozen=True)
 class CaseScope:
     """Facts that select clauses. ``None`` means unknown: only ALL-scoped clauses match it."""
@@ -51,6 +66,13 @@ class CaseScope:
     tier: str | None = None
     category: str | None = None
     reason: str | None = None
+
+    def __post_init__(self) -> None:
+        # A typo would silently drop the specific rules and leave the general ones.
+        for name, allowed in SCOPE_VALUES.items():
+            value = getattr(self, name)
+            if value is not None and value not in allowed:
+                raise ValueError(f"unknown {name} {value!r}: expected one of {', '.join(allowed)}")
 
     def admits(self, clause: ClauseSource) -> bool:
         pairs = (

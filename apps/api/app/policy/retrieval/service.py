@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.db.models import (
@@ -27,7 +27,7 @@ from app.domain.enums import ALL
 from app.policy.retrieval.bm25 import BM25Index
 from app.policy.retrieval.embeddings import Embedder, EmbeddingUnavailable
 from app.policy.retrieval.fusion import DEFAULT_K, reciprocal_rank_fusion
-from app.policy.retrieval.text import inferred_category
+from app.policy.retrieval.text import expand_query
 from app.policy.retrieval.types import (
     MethodRank,
     PolicyEvidence,
@@ -53,37 +53,40 @@ class _ClauseInfo:
     tier: str
     category: str
     reason: str
-    priority: int
     supersedes: frozenset[str]
 
     def in_force(self, on: date) -> bool:
         return self.effective_from <= on and (self.effective_to is None or on < self.effective_to)
 
-    def admits(self, scope: CaseScope | None) -> bool:
-        if scope is None:
-            return True
-        return all(
-            clause_scope in (ALL, fact)
-            for clause_scope, fact in (
-                (self.region, scope.region),
-                (self.tier, scope.tier),
-                (self.category, scope.category),
-                (self.reason, scope.reason),
-            )
-        )
+    @property
+    def scope(self) -> tuple[str, ...]:
+        return (self.region, self.tier, self.category, self.reason)
 
-    def matching_specificity(self, scope: CaseScope | None) -> int:
-        if scope is None:
-            return 0
-        return sum(
-            clause_scope != ALL and clause_scope == fact
-            for clause_scope, fact in (
-                (self.region, scope.region),
-                (self.tier, scope.tier),
-                (self.category, scope.category),
-                (self.reason, scope.reason),
-            )
-        )
+
+def _facts(scope: CaseScope | None) -> tuple[str | None, ...]:
+    if scope is None:
+        return (None, None, None, None)
+    return (scope.region, scope.tier, scope.category, scope.reason)
+
+
+def _contradicts(info: _ClauseInfo, facts: tuple[str | None, ...]) -> bool:
+    """Only a known fact rules a clause out. Whether it truly applies is the resolver's call."""
+    return any(
+        fact is not None and s not in (ALL, fact) for s, fact in zip(info.scope, facts, strict=True)
+    )
+
+
+def _replaces(new: _ClauseInfo, old: _ClauseInfo, facts: tuple[str | None, ...]) -> bool:
+    """Whether ``new`` applies to every case ``old`` could apply to, given the known facts."""
+    return old.clause_id in new.supersedes and all(
+        n in (ALL, fact) or (fact is None and n == o)
+        for n, o, fact in zip(new.scope, old.scope, facts, strict=True)
+    )
+
+
+# Each known fact a clause is written for lifts it about three ranks (1/61 is 5% above 1/64).
+# Enough to prefer a specific rule among similar ones, not to bury the clause that answers.
+SCOPE_BOOST = 0.05
 
 
 class VectorUnavailable(RuntimeError):
@@ -119,6 +122,12 @@ class PolicyRetriever:
         ).all()
         if not rows:
             raise RuntimeError("policy index is empty: run `python -m app.cli index-policies`")
+        clauses = session.scalar(select(func.count()).select_from(PolicyClause)) or 0
+        if clauses != len(rows):
+            raise RuntimeError(
+                f"policy index is stale ({len(rows)} of {clauses} clauses): "
+                "run `python -m app.cli index-policies`"
+            )
         supersedes: dict[str, set[str]] = {}
         source = aliased(PolicyClause)
         target = aliased(PolicyClause)
@@ -148,94 +157,73 @@ class PolicyRetriever:
                 tier=clause.applicable_account_tier,
                 category=clause.product_category,
                 reason=clause.refund_reason,
-                priority=clause.priority,
                 supersedes=frozenset(supersedes.get(clause.clause_id, set())),
             )
             texts.append((clause.clause_id, index_text))
         self._bm25 = BM25Index(texts)
 
+    def _candidates(
+        self, hits: list[tuple[str, float]], on: date | None, scope: CaseScope | None
+    ) -> list[tuple[str, float]]:
+        """Drop clauses the date or a known fact rules out. A superseded clause passes its
+        score to its replacement: a question matching the old rule is about the new one."""
+        facts = _facts(scope)
+        live = [
+            info
+            for info in self._info.values()
+            if not _contradicts(info, facts) and (on is None or info.in_force(on))
+        ]
+        ids = {info.clause_id for info in live}
+        best: dict[str, float] = {}
+
+        def add(key: str, score: float) -> None:
+            info = self._info[key]
+            newer = [i for i in live if on is not None and _replaces(i, info, facts)]
+            for replacement in newer:
+                add(replacement.clause_id, score)
+            if not newer:
+                best[key] = max(score, best.get(key, score))
+
+        for key, score in hits:
+            if key in ids:
+                add(key, score)
+        return sorted(best.items(), key=lambda hit: (-hit[1], hit[0]))[: self._depth]
+
     def _bm25_ranking(
         self, query: str, in_force_on: date | None, scope: CaseScope | None
     ) -> list[tuple[str, float]]:
-        hits = self._bm25.search(query, limit=len(self._info))
-        allowed = [
-            (h.key, h.score)
-            for h in hits
-            if self._info[h.key].admits(scope)
-            and (in_force_on is None or self._info[h.key].in_force(in_force_on))
-        ]
-        if in_force_on is not None:
-            active = [
-                info
-                for info in self._info.values()
-                if info.in_force(in_force_on) and info.admits(scope)
-            ]
-            superseded = {old for info in active for old in info.supersedes}
-            allowed = [(key, score) for key, score in allowed if key not in superseded]
-        return self._contextual_ranking(allowed, query, scope)[: self._depth]
-
-    def _contextual_ranking(
-        self, ranking: list[tuple[str, float]], query: str, scope: CaseScope | None
-    ) -> list[tuple[str, float]]:
-        """Prefer matching scope/category candidates; keep method scores as raw diagnostics."""
-        category = scope.category if scope is not None else inferred_category(query)
-        return sorted(
-            ranking,
-            key=lambda hit: (
-                -self._info[hit[0]].matching_specificity(scope),
-                self._info[hit[0]].category != category if category else False,
-                -hit[1],
-                -self._info[hit[0]].priority,
-                hit[0],
-            ),
-        )
+        hits = self._bm25.search(expand_query(query), limit=len(self._info))
+        return self._candidates([(h.key, h.score) for h in hits], in_force_on, scope)
 
     def _vector_ranking(
         self, query: str, in_force_on: date | None, scope: CaseScope | None
-    ) -> list[tuple[str, float]]:
+    ) -> tuple[list[tuple[str, float]], str | None]:
+        """The ranking, and a warning if some clauses have no usable embedding."""
         if self._embedder is None:
             raise VectorUnavailable("no embedder configured")
-        model = self._embedder.model_name
+        model, version = self._embedder.model_name, self._embedder.model_version
         try:
             query_vector = self._embedder.embed_query(query)
         except EmbeddingUnavailable as exc:
             raise VectorUnavailable(str(exc)) from exc
+        # The corpus is small and has no vector index, so every clause is scored and the same
+        # filters as for keywords run afterwards.
         distance = PolicyRetrievalMetadata.embedding.cosine_distance(query_vector)
-        stmt = (
-            select(PolicyClause.clause_id, distance.label("distance"))
+        rows = self._session.execute(
+            select(
+                PolicyClause.clause_id, PolicyRetrievalMetadata.embedding_model_version, distance
+            )
             .join(PolicyClause, PolicyClause.id == PolicyRetrievalMetadata.policy_clause_id)
             .where(PolicyRetrievalMetadata.embedding_model == model)
-        )
-        if scope is not None:
-            for column, fact in (
-                (PolicyClause.region, scope.region),
-                (PolicyClause.applicable_account_tier, scope.tier),
-                (PolicyClause.product_category, scope.category),
-                (PolicyClause.refund_reason, scope.reason),
-            ):
-                stmt = stmt.where(
-                    column == ALL if fact is None else or_(column == ALL, column == fact)
-                )
-        if in_force_on is not None:
-            stmt = stmt.where(
-                PolicyClause.effective_from <= in_force_on,
-                or_(PolicyClause.effective_to.is_(None), PolicyClause.effective_to > in_force_on),
-            )
-        rows = self._session.execute(
-            stmt.order_by(distance, PolicyClause.clause_id).limit(self._depth)
         ).all()
         if not rows:
             raise VectorUnavailable(f"no embeddings indexed for model {model}")
-        ranked = [(clause_id, 1.0 - float(dist)) for clause_id, dist in rows]
-        if in_force_on is not None:
-            active = [
-                info
-                for info in self._info.values()
-                if info.in_force(in_force_on) and info.admits(scope)
-            ]
-            superseded = {old for info in active for old in info.supersedes}
-            ranked = [(key, score) for key, score in ranked if key not in superseded]
-        return self._contextual_ranking(ranked, query, scope)
+        hits = [(key, 1.0 - float(dist)) for key, stored, dist in rows if stored == version]
+        if not hits:
+            raise VectorUnavailable(f"the index was built with another version of {model}")
+        missing = len(self._info) - len(hits)
+        warning = f"{missing} clauses have no current embedding; re-index" if missing else None
+        return self._candidates(hits, in_force_on, scope), warning
 
     def search(
         self,
@@ -246,13 +234,17 @@ class PolicyRetriever:
         scope: CaseScope | None = None,
         methods: Sequence[RetrievalMethod] = (RetrievalMethod.BM25, RetrievalMethod.VECTOR),
     ) -> RetrievalResult:
+        """Rank candidate clauses. Pass ``in_force_on`` (the governing date) for a real case:
+        without it, expired and superseded versions are returned side by side."""
         rankings: dict[RetrievalMethod, list[tuple[str, float]]] = {}
         degraded_reason: str | None = None
         if RetrievalMethod.BM25 in methods:
             rankings[RetrievalMethod.BM25] = self._bm25_ranking(query, in_force_on, scope)
         if RetrievalMethod.VECTOR in methods:
             try:
-                rankings[RetrievalMethod.VECTOR] = self._vector_ranking(query, in_force_on, scope)
+                rankings[RetrievalMethod.VECTOR], degraded_reason = self._vector_ranking(
+                    query, in_force_on, scope
+                )
             except VectorUnavailable as exc:
                 degraded_reason = f"vector retrieval unavailable: {exc}"
                 if RetrievalMethod.BM25 not in rankings:  # keyword fallback
@@ -262,6 +254,15 @@ class PolicyRetriever:
             {m.value: [key for key, _ in r] for m, r in rankings.items()}, k=self._rrf_k
         )
         raw = {(m.value, key): score for m, r in rankings.items() for key, score in r}
+        facts = _facts(scope)
+        matches = {
+            item.key: sum(
+                fact is not None and s == fact
+                for s, fact in zip(self._info[item.key].scope, facts, strict=True)
+            )
+            for item in fused
+        }
+        fused.sort(key=lambda i: -i.score * (1 + SCOPE_BOOST * matches[i.key]))  # stable
         evidence = []
         for position, item in enumerate(fused[:limit], start=1):
             info = self._info[item.key]
@@ -284,6 +285,7 @@ class PolicyRetriever:
                     method_ranks=method_ranks,
                     fused_rank=position,
                     rrf_score=item.score,
+                    scope_matches=matches[item.key],
                 )
             )
         used = tuple(m for m in (RetrievalMethod.BM25, RetrievalMethod.VECTOR) if m in rankings)

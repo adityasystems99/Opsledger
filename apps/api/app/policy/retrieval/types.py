@@ -22,7 +22,9 @@ class RetrievalMethod(StrEnum):
 class MethodRank:
     method: RetrievalMethod
     rank: int  # 1-based position in that method's ranking
-    raw_score: float  # BM25 score, or cosine similarity; comparable only within one method
+    # BM25 score or cosine similarity, comparable only within one method. A clause standing in
+    # for one it supersedes carries that clause's score when it is higher.
+    raw_score: float
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class PolicyEvidence:
     method_ranks: tuple[MethodRank, ...]
     fused_rank: int
     rrf_score: float
+    scope_matches: int = 0  # known case facts this clause is written specifically for
 
     @property
     def citation(self) -> str:
