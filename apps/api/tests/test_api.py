@@ -1,0 +1,84 @@
+"""The HTTP surface: roles, the request header, and the whole flow from chat to money."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from app.config import Settings
+from app.main import create_app
+from tests.test_execution import Factory, factory
+
+__all__ = ["factory"]
+HEADERS = {"X-OpsLedger": "1"}
+
+
+@pytest.fixture
+def client(factory: Factory) -> TestClient:
+    url = factory.kw["bind"].url.render_as_string(hide_password=False)
+    settings = Settings(database_url=SecretStr(url), groq_api_key=None)
+    return TestClient(create_app(settings))
+
+
+def post(client: TestClient, path: str, body: dict[str, Any] | None = None) -> Any:
+    return client.post(path, json=body or {}, headers=HEADERS)
+
+
+def test_complaint_to_verified_refund_over_http(client: TestClient) -> None:
+    assert client.get("/api/dashboard").status_code == 401
+    assert client.post("/api/session").status_code == 403  # no request header
+    assert post(client, "/api/session").status_code == 200
+
+    reply = post(client, "/api/chat", {"message": "Return the kettle on ORD-1033."}).json()
+    assert (reply["decision"], reply["amount"]) == ("ELIGIBLE", "1433.82")
+    quote = reply["quote_id"]
+
+    # The customer cannot approve their own refund.
+    denied = post(client, f"/api/approvals/{quote}", {"approve": True, "reason": "please"})
+    assert denied.status_code == 403
+    assert post(client, "/api/reconcile").status_code == 403
+
+    post(client, "/api/persona", {"role": "REVIEWER"})
+    queue = client.get("/api/dashboard").json()["approvals"]
+    assert [a["quote_id"] for a in queue] == [quote]
+    assert queue[0]["clauses"]
+    assert post(client, "/api/chat", {"message": "hi"}).status_code == 403
+
+    done = post(client, f"/api/approvals/{quote}", {"approve": True, "reason": "checked"})
+    assert (done.status_code, done.json()["status"]) == (200, "COMPLETED")
+    again = post(client, f"/api/approvals/{quote}", {"approve": True, "reason": "again"})
+    assert again.status_code == 409
+
+    data = client.get("/api/dashboard").json()
+    assert all(broken == [] for broken in data["integrity"].values()), data["integrity"]
+    mine = next(r for r in data["refunds"] if r["quote_id"] == quote)
+    assert (mine["status"], mine["executed"]) == ("EXECUTED", "1433.82")
+    trace = client.get(f"/api/cases/{reply['case_id']}/trace").json()
+    assert [t["name"] for t in trace["turns"][0]["tools"]] == ["lookup_order", "check_eligibility"]
+    assert trace["money"][-1]["to"] == "SUCCEEDED"
+
+
+def test_a_tampered_cookie_is_refused(client: TestClient) -> None:
+    post(client, "/api/session")
+    value = client.cookies["opsledger_session"]
+    client.cookies.clear()
+    client.cookies.set("opsledger_session", "x" + value[1:])
+    assert client.get("/api/dashboard").status_code == 401
+
+
+def test_bad_input_is_rejected(client: TestClient) -> None:
+    post(client, "/api/session")
+    assert post(client, "/api/chat", {"message": "x" * 1001}).status_code == 422
+    assert post(client, "/api/chat", {"message": "hi", "account": "C01"}).status_code == 422
+
+
+def test_chaos_toggle_is_per_workspace(client: TestClient) -> None:
+    post(client, "/api/session")
+    client.put("/api/chaos", json={"enabled": True}, headers=HEADERS)
+    assert client.get("/api/dashboard").json()["chaos_enabled"] is True
+    client.cookies.clear()
+    post(client, "/api/session")
+    assert client.get("/api/dashboard").json()["chaos_enabled"] is False

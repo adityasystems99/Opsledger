@@ -9,3 +9,10 @@ class Settings(BaseSettings):
     migration_database_url: SecretStr | None = None
     test_database_admin_url: SecretStr | None = None
     db_connect_timeout_seconds: int = 3
+    # Without a key the rule-based brain answers, and the UI says so.
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    # Signs the demo session cookie. A random one is used when unset, so a restart signs
+    # everyone out.
+    session_secret: SecretStr | None = None
+    cookie_secure: bool = False
