@@ -30,14 +30,15 @@ of 100 requests did not allow a second full run.
 
 - **Observed:** after "Actually, keep the kettle. Return the bedsheet set instead." the quote
   covered the kettle and the bedsheet, ₹3,112.70 instead of ₹1,579.88.
-- **Root cause:** the planning step received the item words of both turns with no rule that
-  replaced items must be dropped. It followed failure 1, which left the first turn unquoted.
-  A reviewer would still have had to approve it, so no money moved.
+- **Root cause:** the planning step received the item words of both turns with only a general
+  rule that later words override earlier ones, which was not enough to drop the replaced item.
+  It followed failure 1, which left the first turn unquoted. A reviewer would still have had
+  to approve it, so no money moved.
 - **Fix:** the extraction prompt now lists only what the customer wants refunded now, and the
   planning prompt says a later replacement supersedes earlier items
   (`app/agent/groq.py`).
-- **Verification:** TC-3 in run 3. There is no offline regression test, because the fault is
-  in the model's reading; only a live run can catch it.
+- **Verification:** TC-3 in run 3. No offline test can catch this, because the fault is in
+  the model's reading; only a live run can.
 
 ## An earlier failure in the deterministic evaluations (CH-2)
 

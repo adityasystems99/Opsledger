@@ -299,7 +299,8 @@ never asks a model to read the message. Reports: [evaluation record](docs/evalua
 of a quote. The model returned `reason: null`, as the extraction prompt told it to when no
 reason is stated. The offline interpreter reads "return" as a change of mind, so it hid this.
 
-A first fix, one more sentence in the prompt, did not work: the model still returned null.
+A first fix, one more sentence in the prompt, was not enough: two of the three cases still got
+no quote.
 
 **Change (`b8f3a8a`):** added `_with_stated_reason` in `apps/api/app/agent/orchestrator.py`.
 When a refund request has no reason, keyword rules fill it from the message. They never replace
@@ -309,14 +310,15 @@ a reason already given. Test: `test_a_plain_return_is_quoted_when_the_model_give
 
 After "Actually, keep the kettle. Return the bedsheet set instead." the quote covered both:
 ₹3,112.70 instead of ₹1,579.88. No money moved, because a reviewer still had to approve. The
-planning step saw the item words of both turns and no rule said the later ones replace the
-earlier. Failure 1 had hidden this by leaving the first turn unquoted.
+planning step saw the item words of both turns. Its prompt said only that "later words
+override earlier ones", which did not make the model drop the kettle. In the first run this sat
+behind failure 1: the case stopped at the missing first quote, before the amount was checked.
 
 **Change (`b8f3a8a`), two prompt edits in `apps/api/app/agent/groq.py`:** extraction now takes
 only what the customer wants refunded now ("Leave out anything they say to keep or no longer
 want to return"), and planning now says that when a later entry replaces an earlier one, only
-the replacement counts. TC-3 then passed live. There is no offline test, because the fault is in
-the model's reading.
+the replacement counts. TC-3 then passed live. No offline test can catch this, because the
+fault is in the model's reading.
 
 **Takeaway:** passing offline shows the rules work, not that the model reads people correctly.
 Where a fix could go in code, that held up better than another sentence in the prompt.
