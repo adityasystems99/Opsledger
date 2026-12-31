@@ -30,12 +30,17 @@ Stop with `docker compose down`. Add `-v` to delete the database as well.
 The database bootstrap role is a PostgreSQL superuser used only inside the database
 container. `opsledger_migrator` owns schema objects and is used only by Alembic.
 `opsledger_app` is the non-superuser runtime and seed role; it cannot update or delete any
-append-only table, so `seed --reset` connects with `MIGRATION_DATABASE_URL`. On an older local volume created before these roles
-existed, run the mounted bootstrap script once before recreating the API:
+append-only table, so `seed --reset` connects with `MIGRATION_DATABASE_URL`.
+
+**Upgrading a database created before these roles existed:** add `MIGRATION_DB_PASSWORD` and
+`APP_DB_PASSWORD` to `.env`, replace its `DATABASE_URL` with the three URLs from
+`.env.example`, then run the steps below. The third one rebuilds the synthetic workspace.
 
 ```bash
-docker compose exec -T db sh /docker-entrypoint-initdb.d/10-create-roles.sh
-docker compose up -d --force-recreate api
+docker compose up -d --wait db
+docker compose exec -T db sh -c "sh /docker-entrypoint-initdb.d/10-create-roles.sh"
+cd apps/api && uv sync && uv run --env-file ../../.env python -m app.cli setup --reset
+cd ../.. && docker compose up -d --build --wait
 ```
 
 In `apps/api` (needs [uv](https://docs.astral.sh/uv/)). `setup` applies migrations with
