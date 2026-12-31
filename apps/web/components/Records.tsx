@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { rupees, type Case, type Dashboard, type Order, type Refund } from "@/lib/api";
+import { NO_FILTERS, choices, filterOrders, isFiltered, matches } from "@/lib/filters";
 import { formatDate, humanize } from "@/lib/format";
 
 import { Icon } from "./icons";
@@ -104,8 +105,49 @@ const ORDERS: Column<Order>[] = [
   },
   { head: "Items", cell: (row) => row.items.join(", ") },
   { head: "Total", right: true, cell: (row) => rupees(row.total) },
-  { head: "Status", cell: (row) => <Badge value={row.status} /> },
+  {
+    head: "Status",
+    cell: (row) => (
+      <span className="flex flex-col items-start gap-1">
+        <Badge value={row.status} />
+        <span className="whitespace-nowrap text-xs text-muted">
+          paid: {humanize(row.payment_status).toLowerCase()}
+          {row.refund_status !== "NONE" && ` · refund: ${humanize(row.refund_status).toLowerCase()}`}
+        </span>
+      </span>
+    ),
+  },
 ];
+
+function Choice({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-xs font-semibold text-muted">
+      {label}
+      <select
+        className={`${field} mt-1 block !py-1.5 text-sm font-normal`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">All</option>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {humanize(option)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 type Tab = "orders" | "refunds" | "cases" | "audit" | "security";
 
@@ -146,14 +188,47 @@ export function IntegrityBanner({ integrity }: { integrity: Record<string, unkno
   );
 }
 
-export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: string) => void }) {
+export function Records({
+  data,
+  onTrace,
+  onOpenOrder,
+}: {
+  data: Dashboard;
+  onTrace: (id: string) => void;
+  onOpenOrder: (number: string) => void;
+}) {
   const reviewer = data.role === "REVIEWER";
   const [tab, setTab] = useState<Tab>(reviewer ? "refunds" : "orders");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [refundStatus, setRefundStatus] = useState("");
+  const [caseState, setCaseState] = useState("");
 
-  const needle = query.trim().toLowerCase();
-  const match = (...values: (string | null | undefined)[]) =>
-    !needle || values.some((value) => value?.toLowerCase().includes(needle));
+  const { query } = filters;
+  const needle = query.trim();
+  const match = (...values: (string | null | undefined)[]) => matches(query, ...values);
+  const clear = () => {
+    setFilters(NO_FILTERS);
+    setRefundStatus("");
+    setCaseState("");
+  };
+  const filtered = isFiltered(filters) || refundStatus !== "" || caseState !== "";
+
+  const orderColumns: Column<Order>[] = [
+    ...ORDERS,
+    {
+      head: "Details",
+      cell: (row) => (
+        <button
+          type="button"
+          className={`${secondary} !px-3 !py-1`}
+          aria-label={`Details of ${row.order_number}`}
+          onClick={() => onOpenOrder(row.order_number)}
+        >
+          Open
+        </button>
+      ),
+    },
+  ];
 
   const counts: Record<Tab, number> = {
     orders: data.orders.length,
@@ -204,14 +279,14 @@ export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: stri
       description={reviewer ? "All records in this workspace; long lists show the latest." : "Only your own orders, refunds and cases."}
       actions={
         <label className="relative">
-          <span className="sr-only">Search records</span>
+          <span className="sr-only">Search by order ID or other text</span>
           <Icon name="search" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <input
             type="search"
-            placeholder="Search records"
+            placeholder="Order ID or text"
             className={`${field} w-52 pl-9`}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => setFilters({ ...filters, query: event.target.value })}
           />
         </label>
       }
@@ -235,28 +310,79 @@ export function Records({ data, onTrace }: { data: Dashboard; onTrace: (id: stri
           </button>
         ))}
       </div>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        {tab === "orders" && (
+          <>
+            <Choice
+              label="Order status"
+              value={filters.status}
+              options={choices(data.orders, (row) => row.status)}
+              onChange={(status) => setFilters({ ...filters, status })}
+            />
+            <Choice
+              label="Payment status"
+              value={filters.payment}
+              options={choices(data.orders, (row) => row.payment_status)}
+              onChange={(payment) => setFilters({ ...filters, payment })}
+            />
+            <Choice
+              label="Refund status"
+              value={filters.refund}
+              options={choices(data.orders, (row) => row.refund_status)}
+              onChange={(refund) => setFilters({ ...filters, refund })}
+            />
+          </>
+        )}
+        {tab === "refunds" && (
+          <Choice
+            label="Refund status"
+            value={refundStatus}
+            options={choices(data.refunds, (row) => row.status)}
+            onChange={setRefundStatus}
+          />
+        )}
+        {tab === "cases" && (
+          <Choice
+            label="Case state"
+            value={caseState}
+            options={choices(data.cases, (row) => row.state)}
+            onChange={setCaseState}
+          />
+        )}
+        {filtered && (
+          <button type="button" className={`${secondary} !py-1.5`} onClick={clear}>
+            Clear filters
+          </button>
+        )}
+      </div>
       <div>
         {tab === "refunds" && (
           <DataTable
-            rows={data.refunds.filter((row) => match(row.number, row.order_number, humanize(row.status)))}
+            rows={data.refunds.filter(
+              (row) =>
+                (!refundStatus || row.status === refundStatus) &&
+                match(row.number, row.order_number, humanize(row.status)),
+            )}
             columns={REFUNDS}
             rowKey={(row) => row.quote_id}
-            empty={needle ? "No refunds match your search" : "No refunds yet"}
+            empty={filtered ? "No refunds match your filters" : "No refunds yet"}
           />
         )}
         {tab === "orders" && (
           <DataTable
-            rows={data.orders.filter((row) =>
-              match(row.order_number, row.customer, row.items.join(" "), humanize(row.status)),
-            )}
-            columns={ORDERS}
+            rows={filterOrders(data.orders, filters)}
+            columns={orderColumns}
             rowKey={(row) => row.order_number}
-            empty={needle ? "No orders match your search" : "No orders"}
+            empty={filtered ? "No orders match your filters" : "No orders"}
           />
         )}
         {tab === "cases" && (
           <DataTable
-            rows={data.cases.filter((row) => match(row.number, humanize(row.state), row.escalation_reason))}
+            rows={data.cases.filter(
+              (row) =>
+                (!caseState || row.state === caseState) &&
+                match(row.number, humanize(row.state), row.escalation_reason),
+            )}
             columns={cases}
             rowKey={(row) => row.case_id}
             empty={needle ? "No cases match your search" : "No cases yet"}

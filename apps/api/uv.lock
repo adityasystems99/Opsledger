@@ -587,26 +587,26 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alembic", specifier = ">=1.20.1" },
-    { name = "fastapi", specifier = ">=0.170.7" },
-    { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.10.0" },
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "pgvector", specifier = ">=0.5.1" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
-    { name = "pydantic-settings", specifier = ">=2.16.4" },
-    { name = "pyyaml", specifier = ">=6.0.5" },
-    { name = "sqlalchemy", specifier = ">=2.1.10" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
+    { name = "alembic", specifier = "==1.20.1" },
+    { name = "fastapi", specifier = "==0.170.7" },
+    { name = "fastembed", marker = "extra == 'embeddings'", specifier = "==0.10.0" },
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "pgvector", specifier = "==0.5.1" },
+    { name = "psycopg", extras = ["binary"], specifier = "==3.3.11" },
+    { name = "pydantic-settings", specifier = "==2.16.4" },
+    { name = "pyyaml", specifier = "==6.0.5" },
+    { name = "sqlalchemy", specifier = "==2.1.10" },
+    { name = "uvicorn", extras = ["standard"], specifier = "==0.58.0" },
 ]
 provides-extras = ["embeddings"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.18.4" },
-    { name = "mypy", specifier = ">=2.5.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "ruff", specifier = ">=0.17.8" },
-    { name = "types-pyyaml", specifier = ">=6.0.12.20261230" },
+    { name = "httpx2", specifier = "==2.18.4" },
+    { name = "mypy", specifier = "==2.5.0" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "ruff", specifier = "==0.17.8" },
+    { name = "types-pyyaml", specifier = "==6.0.12.20261230" },
 ]
 
 [[package]]

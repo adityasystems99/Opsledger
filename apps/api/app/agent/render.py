@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
 
 from app.tools.contracts import CheckEligibilityResult, OrderView
 
@@ -70,12 +69,8 @@ def abstain() -> str:
     )
 
 
-def clause_numbers_supported(answer: str, clauses: list[dict[str, Any]]) -> bool:
-    """Every number in the answer must appear in a cited clause."""
-    import re
-
-    def numbers(text: str) -> set[str]:
-        return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
-
-    plain = re.sub(r"POL-\d\d(-[A-Z]?\d+(\.\d+)*)?", " ", answer)
-    return numbers(plain) <= set().union(*(numbers(c["text"]) for c in clauses), set())
+def unverified() -> str:
+    return (
+        "I couldn't verify that answer against the records, so I have passed it to a person "
+        "instead of guessing."
+    )

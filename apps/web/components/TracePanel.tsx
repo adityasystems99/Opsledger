@@ -7,10 +7,50 @@ import { humanize } from "@/lib/format";
 
 import { Badge, Code, Panel, Skeleton, cx } from "./ui";
 
-function stepLabel(step: unknown): string {
-  const { step: name, tool } = (step ?? {}) as { step?: string; tool?: string };
-  const label = humanize(name ?? "step");
-  return tool ? `${label}: ${tool}` : label;
+type Step = {
+  step?: string;
+  tool?: string;
+  ms?: number;
+  retrieval_ms?: number;
+  answer_ms?: number;
+  retrieved?: string[];
+  bm25_scores?: Record<string, number | null>;
+  cited?: string[];
+  passed?: boolean;
+  supported?: boolean;
+  problems?: string[];
+};
+
+function stepLabel(step: Step): string {
+  const label = humanize(step.step ?? "step");
+  const time = step.ms ?? (step.retrieval_ms ?? 0) + (step.answer_ms ?? 0);
+  const verdict = step.passed ?? step.supported;
+  return [
+    step.tool ? `${label}: ${step.tool}` : label,
+    verdict === undefined ? "" : verdict ? "passed" : "failed",
+    step.ms !== undefined || step.retrieval_ms !== undefined ? `${time} ms` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function Retrieved({ step }: { step: Step }) {
+  if (!step.retrieved) return null;
+  return (
+    <ul className="mt-1 flex flex-wrap gap-1 text-xs" aria-label="Retrieved clauses with BM25 scores">
+      {step.retrieved.map((id) => (
+        <li
+          key={id}
+          className={cx(
+            "rounded-md border px-1.5 py-0.5",
+            step.cited?.includes(id) ? "border-success bg-success-soft text-success" : "border-line",
+          )}
+        >
+          <Code>{id}</Code> {step.bm25_scores?.[id] ?? ""}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 const raw = "mt-1 overflow-x-auto rounded-lg bg-charcoal p-3 text-xs text-white/85";
@@ -56,17 +96,19 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
             <span className="mr-2 font-semibold">Turn {turn.turn}</span>
             <Badge value={turn.status} />
             <span className="mt-1 block text-xs text-muted">
-              {turn.model} · {turn.model_calls} model calls · {turn.tokens} tokens ·{" "}
-              {turn.latency_ms ?? 0} ms
+              {turn.model} · {turn.model_calls} model calls · {turn.prompt_tokens} in +{" "}
+              {turn.completion_tokens} out tokens · {turn.latency_ms ?? 0} ms ·{" "}
+              {turn.cost_usd === null ? "no listed price" : `$${turn.cost_usd}`}
             </span>
           </summary>
           <ul className="mt-2 space-y-1.5 border-l border-line pl-3">
-            {turn.steps.map((step, index) => (
+            {(turn.steps as Step[]).map((step, index) => (
               <li key={`step-${index}`}>
                 <details>
                   <summary className="cursor-pointer text-muted">{stepLabel(step)}</summary>
                   <pre className={raw}>{JSON.stringify(step, null, 2)}</pre>
                 </details>
+                <Retrieved step={step} />
               </li>
             ))}
             {turn.tools.map((tool, index) => (
@@ -85,6 +127,28 @@ export function TracePanel({ caseId, tick }: { caseId: string; tick: number }) {
           </ul>
         </details>
       ))}
+      {trace && trace.approvals.length > 0 && (
+        <>
+          <h3 className="mb-2 mt-4 text-sm font-bold">Approval</h3>
+          <ol className="space-y-1 text-sm">
+            {trace.approvals.map((event, index) => (
+              <li key={index} className="flex flex-wrap items-center gap-2">
+                <Code>{event.refund}</Code>
+                <Badge value={event.event} />
+                <span className="text-xs text-muted">
+                  {event.actor}
+                  {event.reason ? ` · ${event.reason}` : ""}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {trace && (
+        <p className="mt-4 flex flex-wrap items-center gap-2 text-sm font-bold">
+          Outcome <Badge value={trace.state} />
+        </p>
+      )}
       {trace && trace.money.length > 0 && (
         <>
           <h3 className="mb-2 mt-4 text-sm font-bold">Money movement</h3>

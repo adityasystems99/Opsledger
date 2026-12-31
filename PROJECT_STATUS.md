@@ -1,7 +1,8 @@
 # Project status
 
-Work is on `phase-1-data-foundation` and published to GitHub `main`. Live demo:
-<https://opsledger-blond-nine.vercel.app> ([deployment](docs/deployment.md)).
+`main` and the live demo (<https://opsledger-blond-nine.vercel.app>,
+[deployment](docs/deployment.md)) are at `7489002`. The product completion work below is on
+`feat/product-completion`: **not merged and not deployed**.
 
 ## Milestones
 
@@ -13,33 +14,55 @@ Work is on `phase-1-data-foundation` and published to GitHub `main`. Live demo:
 | M4 | Chaos mode, reconciliation, audit trail | Done |
 | M5 | HTTP API, dashboard, execution trace | Done |
 | M6 | Evaluations, deployment, demonstration | Done: deployed on Vercel with a Neon database |
+| M7 | Product completion (31 December 2026) | Done on the branch, awaiting release |
+
+## Completed in M7
+
+- `/test-order`: create a synthetic order, preview the decision with its clauses, confirm,
+  approve, and see succeeded, pending reconciliation or failed; safe retry.
+- Order details with payment, shipments, refunds, eligibility preview and an editable
+  delivery note.
+- Chat restored from the server; order filters; confirmation before reset.
+- Grounding check on every reply; step times, retrieval scores, latency, tokens and cost.
+- `/evals` with the recorded results; direct dependencies pinned. No database migrations.
 
 ## Verified
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | full suite passes in CI on `2a93f12` |
+| Backend tests (`pytest`) | 346 passed in the full run; 1 test added afterwards passed on its own |
 | Lint, format, types (`ruff`, `mypy --strict`) | clean |
-| Evaluations, offline interpreter | mandatory 15/15, data checks 5/5 |
-| Evaluations, live model | each of 15 passed, not in a single run: [record](docs/evaluations/README.md) |
-| Web lint, typecheck, unit tests, build | pass (12 unit tests) |
-| Browser, offline: both chaos scenarios, three injection presets, approval popup | pass |
-| Browser, offline, phone width: refused, escalated and damage-claim views; keyboard focus | pass |
-| Live site: complaint, approval, refund, integrity checks (31 December 2026) | pass |
-| Browser, live model: complaint, missing order number, approval, refund | pass |
-| Fresh clone of `b8f3a8a`, `docker compose up`, offline browser flows (before the redesign) | pass |
-| `/healthz`, `/readyz` (local servers) | ok, ready |
-| Secrets: gitleaks (full history, in CI); Groq key searched for in files, history, web bundle, logs | none found |
+| Evaluations, offline interpreter, on `0b052eb` | mandatory 15/15, data checks 5/5 |
+| Evaluations, live model | each of 15 passed on earlier code, not in a single run: [record](docs/evaluations/README.md) |
+| Grounding check with the live model | 3 policy questions answered with citations and passed |
+| Web lint, typecheck, unit tests, build | pass (50 unit tests) |
+| Browser (headless Chrome, local, offline interpreter) | see below |
+| Secrets: gitleaks (full history); built web bundle searched | none found |
+
+Clicked through in the browser: test order to succeeded refund with one payment; retry still one
+payment; note saved and still there on reopening; reload keeps the step; lost reply shown as
+pending, then reconciled with one payment; chat restored after reload; filters and Clear; reset
+cancelled and confirmed; no console errors; no sideways scrolling at 390 px and 360 px.
 
 Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
-The web app has `/`, `/app` and `/ledger`. Checked in headless Edge: complaint to executed
-refund, both chaos scenarios, conversation kept across pages, no sideways scrolling at 390 px,
-reduced motion and no console errors. Not done: a screen-reader or real-device check.
+## Not verified
+
+- The full evaluation suite has not been run with the live model on this branch.
+- Nothing from M7 has run on Vercel or Neon.
+- No screen-reader or real-device check.
+- The new routes have had no independent security review.
+
+## Remaining
+
+1. Merge and release, API first and then web, then check the live site.
+2. Write the post-mortem section of the README (to be written by the author).
+3. Set the GitHub description and topics, and pin the repository.
 
 ## Security review
 
-One independent review of the money and access paths reported six defects. All are fixed:
+One independent review of the money and access paths (before M7) reported six defects. All are
+fixed:
 
 - A severe-delay refund could pay the same line twice (not reachable with the seeded dates).
 - An approval could be stranded if the process failed before executing it.
@@ -68,9 +91,13 @@ Vercel (web and API) and Neon (database), all on free plans: see
   complaint takes about 4 requests. When the first model is out, a backup model answers; when
   both are, the rule-based interpreter answers and the reply says so.
 - The offline interpreter recognises a narrow set of phrasings.
+- There is no user sign-in: a visitor acts as sample customers and reviewers inside a private
+  workspace.
+- The grounding check compares figures and wording, not meaning.
+- Cost is an estimate from list prices read on 31 December 2026.
+- Test orders cannot carry a scripted provider fault; only the two seeded chaos orders do.
 - The running app retrieves policies with BM25 only; vector search with rank fusion is built
   but optional and not enabled.
-- Latency and token counts are recorded per turn; cost in money is not computed.
 - The payment provider and carrier are simulators.
 - A severe-delay refund does not cancel the dispatched shipment, although POL-02-2.2 treats it
   as a cancellation. No seeded order qualifies with the demo's business date.

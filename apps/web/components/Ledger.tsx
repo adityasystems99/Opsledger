@@ -7,6 +7,7 @@ import { api, ApiError, rupees, type Config, type Dashboard } from "@/lib/api";
 import { outcomes } from "@/lib/format";
 import { startPolling } from "@/lib/poll";
 
+import { OrderDetail } from "./OrderDetail";
 import { IntegrityBanner, Records } from "./Records";
 import { TracePanel } from "./TracePanel";
 import { Icon } from "./icons";
@@ -17,6 +18,7 @@ export function Ledger() {
   const [status, setStatus] = useState<"loading" | "none" | "ready">("loading");
   const [error, setError] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
+  const [openOrder, setOpenOrder] = useState<string | null>(null);
   const [traceRequest, setTraceRequest] = useState(0);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -162,11 +164,19 @@ export function Ledger() {
           <Records
             key={data.role}
             data={data}
+            onOpenOrder={setOpenOrder}
             onTrace={(id) => {
               setCaseId(id);
               setTraceRequest((current) => current + 1);
             }}
           />
+          {openOrder && (
+            <OrderDetail
+              orderNumber={openOrder}
+              role={data.role}
+              onClose={() => setOpenOrder(null)}
+            />
+          )}
         </>
       )}
     </main>

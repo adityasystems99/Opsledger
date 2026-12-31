@@ -16,13 +16,14 @@ from app.agent.brain import Brain
 from app.agent.groq import GroqBrain
 from app.agent.offline import OfflineBrain
 from app.agent.orchestrator import Agent, start_session
+from app.api import orders as order_routes
 from app.api import views
 from app.api.auth import RateLimiter, Sessions, Viewer, require_csrf
 from app.config import Settings
 from app.db.base import utcnow
 from app.db.models import (
-    ApprovalRequest,
     ClaimEvidence,
+    ConversationSession,
     Customer,
     CustomerAccount,
     DamageClaim,
@@ -31,8 +32,8 @@ from app.db.models import (
 )
 from app.db.session import make_engine, make_session_factory, session_scope
 from app.domain.enums import ChaosScenario, EvidenceType, WorkspaceKind
+from app.orders import clauses as clause_texts
 from app.seed import catalog
-from app.tools.quotes import stored_document
 from app.transactions.approval import ApprovalError, Reviewer, decide
 from app.transactions.assessment import add_evidence, assess_claim
 from app.transactions.executor import CapabilityRejected, redeem
@@ -203,10 +204,22 @@ def build_router(services: Services) -> APIRouter:
         else:
             with services.factory() as session:
                 account = account_of(session, workspace_id, persona.customer or "C30")
-            reuse = previous and previous.account_id == account and not persona.fresh
-            if reuse and previous and previous.session_id:
-                conversation = previous.session_id  # pick up where this customer left off
-            else:
+            conversation = None
+            if previous and not persona.fresh:  # pick up where this customer left off
+                if previous.account_id == account:
+                    conversation = previous.session_id
+                if conversation is None:
+                    with services.factory() as session:
+                        conversation = session.scalar(
+                            select(ConversationSession.id)
+                            .where(
+                                ConversationSession.workspace_id == workspace_id,
+                                ConversationSession.customer_account_id == account,
+                            )
+                            .order_by(ConversationSession.started_at.desc())
+                            .limit(1)
+                        )
+            if conversation is None:
                 conversation = start_session(services.factory, workspace_id, account)
             who = Viewer(workspace_id, "CUSTOMER", account, conversation)
         services.sessions.issue(response, who)
@@ -221,6 +234,8 @@ def build_router(services: Services) -> APIRouter:
             "live_model": bool(services.groq_key),
             "customers": [{"ref": c.ref, "name": c.name, "tier": c.tier.value}
                           for c in catalog.CUSTOMERS],
+            "products": [{"sku": p.sku, "name": p.name, "category": p.category.value,
+                          "price": str(p.price)} for p in catalog.PRODUCTS],
             "presets": [{"title": t, "customer": c, "turns": turns} for t, c, turns in PRESETS],
         }  # fmt: skip
 
@@ -260,25 +275,29 @@ def build_router(services: Services) -> APIRouter:
         fallback = OfflineBrain if services.groq_key else None
         agent = Agent(services.factory, services.brain, fallback)
         result = agent.handle(who.session_id, body.message)
-        quote = None
-        if result.quote_id:
-            with services.factory() as session:
-                approval = session.scalars(
-                    select(ApprovalRequest).where(
-                        ApprovalRequest.refund_request_id == result.quote_id
-                    )
-                ).one()
-                quote = stored_document(session, approval)
-        return {
-            "quote": quote,
-            "reply": result.reply,
-            "case_id": str(result.case_id),
-            "case_state": result.case_state,
-            "decision": result.decision,
-            "quote_id": str(result.quote_id) if result.quote_id else None,
-            "amount": result.amount,
-            "citations": list(result.citations),
-        }
+        with services.factory() as session:
+            return views.chat_reply(
+                session,
+                {
+                    "reply": result.reply,
+                    "case_id": str(result.case_id),
+                    "decision": result.decision,
+                    "quote_id": str(result.quote_id) if result.quote_id else None,
+                    "amount": result.amount,
+                    "citations": list(result.citations),
+                },
+                result.case_state,
+            )
+
+    @router.get("/conversation")
+    def conversation_history(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        with services.factory() as session:
+            return {"turns": views.conversation(session, who)}
+
+    @router.get("/metrics")
+    def turn_metrics(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        with services.factory() as session:
+            return views.metrics(session, who)
 
     @router.get("/clauses")
     def clauses(
@@ -286,7 +305,7 @@ def build_router(services: Services) -> APIRouter:
     ) -> list[dict[str, str]]:
         """The text behind cited clause ids."""
         with services.factory() as session:
-            return views._clauses(session, ids.split(",")[:20])
+            return clause_texts(session, ids.split(",")[:20])
 
     @router.get("/dashboard")
     def dashboard(who: Viewer = Depends(viewer)) -> dict[str, Any]:
@@ -362,4 +381,5 @@ def build_router(services: Services) -> APIRouter:
     def run_reconcile(who: Viewer = Depends(reviewer)) -> dict[str, int]:
         return {"settled": reconcile(services.factory, workspace_id=who.workspace_id)}
 
+    order_routes.add_routes(router, services, viewer, customer)
     return router

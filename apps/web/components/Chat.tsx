@@ -2,40 +2,42 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { api, rupees, type ChatReply } from "@/lib/api";
+import { api, rupees, type ChatReply, type ConversationTurn } from "@/lib/api";
 
 import { Breakdown } from "./Breakdown";
 import { Evidence } from "./Evidence";
 import { Icon, Logo } from "./icons";
-import { Badge, EmptyState, Panel, button, field, quiet } from "./ui";
+import { Badge, EmptyState, ErrorBanner, Panel, Skeleton, button, field, quiet } from "./ui";
 
 type Line = { author: "you" | "agent"; text: string; reply?: ChatReply };
 
-// The transcript survives moving between pages; the server keeps the conversation itself.
-function saved(key: string): Line[] {
-  try {
-    return JSON.parse(window.sessionStorage.getItem(key) ?? "[]") as Line[];
-  } catch {
-    return [];
-  }
+/** The transcript is the server's, so it survives a reload and a change of customer. */
+function linesOf(turns: ConversationTurn[]): Line[] {
+  return turns.flatMap((turn): Line[] => [
+    { author: "you", text: turn.message },
+    ...(turn.reply ? [{ author: "agent" as const, text: turn.reply.reply, reply: turn.reply }] : []),
+  ]);
 }
 
 export function Chat({
-  storageKey,
   script,
   who,
   beforeSend,
   onReply,
   onReview,
+  onRestore,
 }: {
-  storageKey: string;
   script: string[];
   who: string;
   beforeSend: () => Promise<void>;
   onReply: (reply: ChatReply) => void;
   onReview: (quoteId: string) => void;
+  onRestore: (last: ChatReply) => void;
 }) {
-  const [lines, setLines] = useState<Line[]>(() => saved(storageKey));
+  const [lines, setLines] = useState<Line[] | null>(null); // null while loading
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const restored = useRef(onRestore);
   const list = useRef<HTMLOListElement>(null);
   const [text, setText] = useState(script[0] ?? "");
   const [queue, setQueue] = useState(script.slice(1));
@@ -43,21 +45,38 @@ export function Chat({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    window.sessionStorage.setItem(storageKey, JSON.stringify(lines));
+    let cancelled = false;
+    api<{ turns: ConversationTurn[] }>("/api/conversation")
+      .then(({ turns }) => {
+        if (cancelled) return;
+        setLines(linesOf(turns));
+        setLoadError(null);
+        const last = turns.findLast((turn) => turn.reply)?.reply;
+        if (last) restored.current(last);
+      })
+      .catch((failure: Error) => {
+        if (!cancelled) setLoadError(failure.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
-  }, [lines, storageKey]);
+  }, [lines]);
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
     const message = text.trim();
-    if (!message || busy) return;
+    if (!message || busy || lines === null) return;
     setBusy(true);
     setError(null);
-    setLines((current) => [...current, { author: "you", text: message }]);
+    setLines((current) => [...(current ?? []), { author: "you", text: message }]);
     try {
       await beforeSend();
       const reply = await api<ChatReply>("/api/chat", "POST", { message });
-      setLines((current) => [...current, { author: "agent", text: reply.reply, reply }]);
+      setLines((current) => [...(current ?? []), { author: "agent", text: reply.reply, reply }]);
       setText(queue[0] ?? "");
       setQueue(queue.slice(1));
       onReply(reply);
@@ -71,14 +90,25 @@ export function Chat({
   return (
     <Panel title="Complaint resolution" description={`Speaking as ${who}`}>
       <ol ref={list} className="mb-3 max-h-[34rem] min-h-40 space-y-3 overflow-y-auto" aria-live="polite">
-        {lines.length === 0 && (
+        {lines === null && !loadError && (
+          <li role="status">
+            <span className="sr-only">Loading your conversation…</span>
+            <Skeleton className="h-24" />
+          </li>
+        )}
+        {loadError && (
+          <li>
+            <ErrorBanner message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+          </li>
+        )}
+        {lines?.length === 0 && (
           <li>
             <EmptyState icon="chat" title="No messages yet">
               Describe a problem with an order in your own words, or start a guided scenario above.
             </EmptyState>
           </li>
         )}
-        {lines.map((line, index) =>
+        {lines?.map((line, index) =>
           line.author === "you" ? (
             <li
               key={index}
@@ -152,7 +182,7 @@ export function Chat({
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <button className={button} disabled={busy || !text.trim()}>
+        <button className={button} disabled={busy || lines === null || !text.trim()}>
           Send
         </button>
       </form>

@@ -281,21 +281,52 @@ def _promised(spec: OrderSpec, ship: Ship, region: RegionCode) -> date:
     return start + timedelta(days=SLA_DAYS[region])
 
 
-def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
-    s = ctx.session
-    customer = ctx.customers[spec.customer]
-    region = ctx.regions[spec.customer]
-    placed = placed_at(spec.placed)
-    products = [ctx.products[sku] for sku, _ in spec.lines]
+@dataclass(frozen=True)
+class OrderTotals:
+    lines: list[LineAmounts]
+    subtotal: Decimal
+    discount: Decimal
+    tax: Decimal
+    shipping: Decimal
+    total: Decimal
+
+
+def order_totals(spec: OrderSpec) -> OrderTotals:
+    """What an order costs. Used to build it and to preview it before it is saved."""
+    products = {p.sku: p for p in catalog.PRODUCTS}
     priced = price_lines(
-        [(p.price, qty, p.gst_bps) for p, (_, qty) in zip(products, spec.lines, strict=True)],
+        [(products[sku].price, qty, products[sku].gst_bps) for sku, qty in spec.lines],
         money(spec.discount),
     )
     subtotal = sum((line.gross for line in priced), ZERO)
     discount = sum((line.discount for line in priced), ZERO)
     tax = sum((line.tax for line in priced), ZERO)
     shipping = ZERO if subtotal - discount >= catalog.FREE_SHIPPING_FROM else catalog.SHIPPING_FEE
-    total = subtotal - discount + shipping + tax
+    return OrderTotals(priced, subtotal, discount, tax, shipping,
+                       subtotal - discount + shipping + tax)  # fmt: skip
+
+
+def add_order(session: Session, ws: Workspace, spec: OrderSpec) -> None:
+    """Add one order to a workspace that already holds the seeded customers."""
+    customer = next(c for c in catalog.CUSTOMERS if c.ref == spec.customer)
+    ctx = _Ctx(session, ws, {}, {}, {}, {}, {p.sku: p for p in catalog.PRODUCTS})
+    ctx.customers[customer.ref] = customer
+    ctx.account_ids[customer.ref] = ctx.wid("account", customer.ref)
+    ctx.address_ids[customer.ref] = ctx.wid("address", customer.ref, 1)  # the home address
+    ctx.regions[customer.ref] = catalog.CITIES[customer.city][3]
+    _build_order(ctx, spec)
+    session.flush()
+
+
+def _build_order(ctx: _Ctx, spec: OrderSpec) -> None:
+    s = ctx.session
+    customer = ctx.customers[spec.customer]
+    region = ctx.regions[spec.customer]
+    placed = placed_at(spec.placed)
+    products = [ctx.products[sku] for sku, _ in spec.lines]
+    totals = order_totals(spec)
+    priced, shipping, total = totals.lines, totals.shipping, totals.total
+    subtotal, discount, tax = totals.subtotal, totals.discount, totals.tax
 
     order_id = ctx.wid("order", spec.number)
     s.add(

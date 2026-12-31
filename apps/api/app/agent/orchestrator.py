@@ -6,6 +6,7 @@ from the typed intent, and override whatever the planning step passes to a tool.
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from collections.abc import Callable
@@ -26,8 +27,9 @@ from app.agent.brain import (
     IntentKind,
     Task,
 )
+from app.agent.grounding import check_policy_answer, check_record_reply
 from app.agent.offline import reason_of
-from app.agent.render import abstain, clause_numbers_supported, quote_reply, status_reply
+from app.agent.render import abstain, quote_reply, status_reply, unverified
 from app.db.base import utcnow
 from app.db.models import (
     AgentToolEvent,
@@ -38,6 +40,7 @@ from app.db.models import (
     CustomerAccount,
     DamageClaim,
     OrderItem,
+    PolicyClause,
     Workspace,
 )
 from app.db.session import session_scope
@@ -124,6 +127,12 @@ class _Turn:
     claimed_items: list[dict[str, int]] = field(default_factory=list)
     status: TraceStatus = TraceStatus.COMPLETED
     citations: tuple[str, ...] = ()
+    records: list[str] = field(default_factory=list)  # tool results, for the grounding gate
+    withheld: bool = False  # the drafted reply failed that gate
+
+
+def _ms(since: float) -> int:
+    return int((time.perf_counter() - since) * 1000)
 
 
 def start_session(
@@ -241,10 +250,34 @@ class Agent:
         return self._close(turn, brain, reply, int((time.perf_counter() - started) * 1000))
 
     def _turn(self, brain: Brain, turn: _Turn, message: str) -> str:
+        begun = time.perf_counter()
         intent = _with_stated_reason(brain.extract(message, turn.slots), message, turn.slots)
-        turn.steps.append({"step": "understand", "intent": intent.model_dump(mode="json")})
+        turn.steps.append(
+            {"step": "understand", "ms": _ms(begun), "intent": intent.model_dump(mode="json")}
+        )
         self._flag(turn, intent)
-        return self._route(brain, turn, intent)
+        return self._verified(turn, self._route(brain, turn, intent))
+
+    def _verified(self, turn: _Turn, reply: str) -> str:
+        """A reply built from records must agree with them. Policy answers are checked where
+        they are drafted, in ``_answer``."""
+        if not turn.records:
+            return reply
+        begun = time.perf_counter()
+        with self._factory() as session:
+            known = set(session.scalars(select(PolicyClause.clause_id)))
+        problems = check_record_reply(reply, turn.records, known)
+        turn.steps.append(
+            {"step": "grounding", "ms": _ms(begun), "passed": not problems, "problems": problems}
+        )
+        if not problems:
+            return reply
+        turn.status, turn.withheld = TraceStatus.ABSTAINED, True
+        with session_scope(self._factory) as session:
+            set_case_state(
+                session, turn.case_id, CaseState.ESCALATED, "a reply failed the grounding check"
+            )
+        return unverified()
 
     # -- transactions around the turn ---------------------------------------------------
 
@@ -270,7 +303,7 @@ class Agent:
                 status=TraceStatus.RUNNING.value,
                 model_id=model,
                 started_at=utcnow(),
-                details={"slots": slots},
+                details={"slots": slots, "said": {"message": message}},
             )
             session.add(trace)
             sequence = add_message(session, case.id, MessageAuthor.CUSTOMER, message)
@@ -313,6 +346,20 @@ class Agent:
                 )  # fmt: skip
 
     def _close(self, turn: _Turn, brain: Brain, reply: str, latency_ms: int) -> TurnReply:
+        check = None if turn.withheld else turn.check
+        quote_id = check.quote_id if check else None
+        decision = check.decision.value if check and check.decision else None
+        amount = str(check.amount) if check and quote_id else None
+        citations = () if turn.withheld else check.citations if check else turn.citations
+        said = {
+            "message": turn.message,
+            "reply": reply,
+            "case_id": str(turn.case_id),
+            "decision": decision,
+            "quote_id": str(quote_id) if quote_id else None,
+            "amount": amount,
+            "citations": list(citations),
+        }
         with session_scope(self._factory) as session:
             add_message(session, turn.case_id, MessageAuthor.AGENT, reply)
             trace = session.get_one(AgentTrace, turn.trace_id)
@@ -324,19 +371,18 @@ class Agent:
             trace.completion_tokens = brain.usage.completion_tokens
             trace.latency_ms = latency_ms
             trace.ended_at = utcnow()
-            trace.details = {"slots": turn.slots, "steps": turn.steps}
+            trace.details = {"slots": turn.slots, "steps": turn.steps, "said": said}
             case = session.get_one(ComplaintCase, turn.case_id)
             state = case.state
-        check = turn.check
         return TurnReply(
             reply=reply,
             case_id=turn.case_id,
             case_state=state,
             trace_id=turn.trace_id,
-            decision=check.decision.value if check and check.decision else None,
-            quote_id=check.quote_id if check else None,
-            amount=str(check.amount) if check and check.quote_id else None,
-            citations=check.citations if check else turn.citations,
+            decision=decision,
+            quote_id=quote_id,
+            amount=amount,
+            citations=citations,
         )
 
     # -- routing -----------------------------------------------------------------------
@@ -414,6 +460,7 @@ class Agent:
         return _QUESTIONS[what]
 
     def _answer(self, brain: Brain, turn: _Turn) -> str:
+        begun = time.perf_counter()
         with self._factory() as session:
             workspace = session.get_one(Workspace, turn.principal.workspace_id)
             found = PolicyRetriever(session).search(
@@ -425,20 +472,32 @@ class Agent:
         evidence = [
             {"id": e.clause_id, "text": f"{e.heading}. {e.content}"} for e in found.evidence
         ]
+        scores = {
+            e.clause_id: round(e.method_ranks[0].raw_score, 2) if e.method_ranks else None
+            for e in found.evidence
+        }
+        retrieval_ms, begun = _ms(begun), time.perf_counter()
         answer = brain.answer(turn.message, [(e["id"], e["text"]) for e in evidence])
+        answer_ms = _ms(begun)
         cited = [e for e in evidence if e["id"] in answer.clause_ids]
-        supported = (
-            answer.answerable
-            and answer.clause_ids
-            and len(cited) == len(set(answer.clause_ids))
-            and clause_numbers_supported(answer.answer, cited)
+        problems = (
+            check_policy_answer(
+                answer.answer, answer.clause_ids, {e["id"]: e["text"] for e in evidence}
+            )
+            if answer.answerable
+            else ["the clauses do not answer it"]
         )
+        supported = not problems
         turn.steps.append(
             {
                 "step": "policy_answer",
                 "retrieved": [e["id"] for e in evidence],
+                "bm25_scores": scores,
+                "retrieval_ms": retrieval_ms,
+                "answer_ms": answer_ms,
                 "cited": [e["id"] for e in cited] if supported else [],
-                "supported": bool(supported),
+                "supported": supported,
+                "problems": problems,
             }
         )
         if supported:
@@ -516,8 +575,17 @@ class Agent:
                     latency_ms=int((time.perf_counter() - begun) * 1000),
                 )
             )  # fmt: skip
+        turn.records.append(json.dumps(result, default=str))
+        if turn.check:  # the reply may add up the units held across lines
+            turn.records.append(str(sum(line.held_quantity for line in turn.check.lines)))
         turn.steps.append(
-            {"step": "tool", "tool": name, "arguments": arguments, "status": status.value}
+            {
+                "step": "tool",
+                "tool": name,
+                "arguments": arguments,
+                "status": status.value,
+                "ms": _ms(begun),
+            }
         )
         return result
 

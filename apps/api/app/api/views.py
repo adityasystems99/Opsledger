@@ -3,27 +3,32 @@ customer only ever sees their own account."""
 
 from __future__ import annotations
 
+import math
 import uuid
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agent.pricing import PRICE_SOURCE, PRICES, PRICES_AS_OF, cost_usd
 from app.api.auth import Viewer
 from app.db.models import (
     AgentToolEvent,
     AgentTrace,
+    ApprovalEvent,
     ApprovalRequest,
     AuditEvent,
     ClaimEvidence,
     ComplaintCase,
     ComplaintMessage,
+    ConversationSession,
     Customer,
     CustomerAccount,
     DamageClaim,
     Order,
     OrderItem,
-    PolicyClause,
+    PaymentRecord,
     ProductSnapshot,
     RefundRequest,
     RefundTransaction,
@@ -31,6 +36,7 @@ from app.db.models import (
     TransactionEvent,
     Workspace,
 )
+from app.orders import TEST_ORDER_PREFIXES, clauses
 from app.tools.quotes import stored_document
 from app.transactions.integrity import verify
 
@@ -54,6 +60,25 @@ def _orders(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
         .order_by(OrderItem.line_number)
     ):
         names.setdefault(order_id, []).append(f"{quantity} x {name}")
+    ids = [order.id for order, _, _ in rows]
+    payments = dict(
+        session.execute(
+            select(PaymentRecord.order_id, PaymentRecord.status).where(
+                PaymentRecord.order_id.in_(ids)
+            )
+        )
+        .tuples()
+        .all()
+    )
+    latest_refund = dict(
+        session.execute(
+            select(RefundRequest.order_id, RefundRequest.status)
+            .where(RefundRequest.order_id.in_(ids))
+            .order_by(RefundRequest.requested_at)  # the newest one wins
+        )
+        .tuples()
+        .all()
+    )
     return [
         {
             "order_number": order.order_number,
@@ -64,6 +89,9 @@ def _orders(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
             "total": str(order.total_amount),
             "items": names.get(order.id, []),
             "chaos": order.chaos_scenario,
+            "payment_status": payments.get(order.id, "NONE"),
+            "refund_status": latest_refund.get(order.id, "NONE"),
+            "test_order": order.order_number.startswith(TEST_ORDER_PREFIXES),
         }
         for order, name, tier in rows
     ]
@@ -102,17 +130,6 @@ def _refunds(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
     ]
 
 
-def _clauses(session: Session, ids: list[str]) -> list[dict[str, str]]:
-    return [
-        {"id": c.clause_id, "heading": c.heading, "content": c.content}
-        for c in session.scalars(
-            select(PolicyClause)
-            .where(PolicyClause.clause_id.in_(ids))
-            .order_by(PolicyClause.clause_id)
-        )
-    ]
-
-
 def _approvals(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
     rows = session.execute(
         select(RefundRequest, ApprovalRequest)
@@ -142,7 +159,7 @@ def _approvals(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
                 "amount": str(approval.amount),
                 "expires_at": approval.expires_at.isoformat(),
                 "quote": document,
-                "clauses": _clauses(session, document["citations"]),
+                "clauses": clauses(session, document["citations"]),
                 "security_flags": sorted(set(flags)),
             }
         )
@@ -190,6 +207,7 @@ def dashboard(session: Session, viewer: Viewer) -> dict[str, Any]:
         "senior": viewer.senior,
         "business_date": workspace.business_date.isoformat(),
         "chaos_enabled": workspace.chaos_enabled,
+        "expires_at": workspace.expires_at.isoformat() if workspace.expires_at else None,
         "orders": _orders(session, viewer),
         "refunds": _refunds(session, viewer),
         "claims": _claims(session, viewer),
@@ -272,6 +290,11 @@ def trace(session: Session, viewer: Viewer, case_id: uuid.UUID) -> dict[str, Any
                 "model": t.model_id,
                 "model_calls": t.model_call_count,
                 "tokens": t.prompt_tokens + t.completion_tokens,
+                "prompt_tokens": t.prompt_tokens,
+                "completion_tokens": t.completion_tokens,
+                "cost_usd": _money_string(
+                    cost_usd(t.model_id, t.prompt_tokens, t.completion_tokens)
+                ),
                 "latency_ms": t.latency_ms,
                 "steps": t.details.get("steps", []),
                 "tools": [
@@ -293,10 +316,27 @@ def trace(session: Session, viewer: Viewer, case_id: uuid.UUID) -> dict[str, Any
         .where(RefundRequest.complaint_case_id == case.id)
         .order_by(TransactionEvent.occurred_at, TransactionEvent.sequence)
     ).all()
+    decisions = session.execute(
+        select(RefundRequest.request_number, ApprovalEvent)
+        .join(ApprovalRequest, ApprovalRequest.refund_request_id == RefundRequest.id)
+        .join(ApprovalEvent, ApprovalEvent.approval_request_id == ApprovalRequest.id)
+        .where(RefundRequest.complaint_case_id == case.id)
+        .order_by(ApprovalEvent.occurred_at, ApprovalEvent.sequence)
+    ).all()
     return {
         "case_id": str(case.id),
         "number": case.case_number,
         "state": case.state,
+        "approvals": [
+            {
+                "refund": number,
+                "event": e.event_type,
+                "actor": e.actor_id,
+                "reason": e.reason,
+                "at": e.occurred_at.isoformat(),
+            }
+            for number, e in decisions
+        ],
         "messages": [
             {"author": m.author_role, "body": m.body, "at": m.sent_at.isoformat()}
             for m in session.scalars(
@@ -319,4 +359,101 @@ def trace(session: Session, viewer: Viewer, case_id: uuid.UUID) -> dict[str, Any
             }
             for number, e in money
         ],
+    }
+
+
+def _money_string(value: Decimal | None) -> str | None:
+    return None if value is None else f"{value:.6f}"
+
+
+def chat_reply(session: Session, said: dict[str, Any], case_state: str) -> dict[str, Any]:
+    """A turn's answer as the browser shows it, with the quote's breakdown if there is one."""
+    quote = None
+    if said.get("quote_id"):
+        approval = session.scalars(
+            select(ApprovalRequest).where(
+                ApprovalRequest.refund_request_id == uuid.UUID(said["quote_id"])
+            )
+        ).one()
+        quote = stored_document(session, approval)
+    return {
+        "quote": quote,
+        "reply": said["reply"],
+        "case_id": said["case_id"],
+        "case_state": case_state,
+        "decision": said["decision"],
+        "quote_id": said["quote_id"],
+        "amount": said["amount"],
+        "citations": said["citations"],
+    }
+
+
+def conversation(session: Session, viewer: Viewer) -> list[dict[str, Any]]:
+    """The turns of this visitor's current conversation, oldest first. A turn that failed
+    before it could be answered keeps the message and has no reply."""
+    if viewer.session_id is None:
+        return []
+    traces = session.scalars(
+        select(AgentTrace)
+        .join(ConversationSession, ConversationSession.id == AgentTrace.conversation_session_id)
+        .where(
+            ConversationSession.id == viewer.session_id,
+            ConversationSession.workspace_id == viewer.workspace_id,
+        )
+        .order_by(AgentTrace.turn_number)
+    ).all()
+    turns = []
+    for t in traces:
+        said = t.details.get("said")
+        if not said:
+            continue
+        reply = None
+        if "reply" in said:
+            case = session.get_one(ComplaintCase, uuid.UUID(said["case_id"]))
+            reply = chat_reply(session, said, case.state)
+        turns.append({"message": said["message"], "at": t.started_at.isoformat(), "reply": reply})
+    return turns
+
+
+def _percentile(ordered: list[int], share: int) -> int | None:
+    """Nearest rank: the smallest value with at least ``share`` percent at or below it."""
+    return ordered[math.ceil(share * len(ordered) / 100) - 1] if ordered else None
+
+
+def metrics(session: Session, viewer: Viewer) -> dict[str, Any]:
+    """Measured from the stored traces. A ticket is a complaint case with at least one turn."""
+    stmt = (
+        select(AgentTrace)
+        .join(ConversationSession, ConversationSession.id == AgentTrace.conversation_session_id)
+        .where(ConversationSession.workspace_id == viewer.workspace_id)
+    )
+    if viewer.role == "CUSTOMER":
+        stmt = stmt.where(ConversationSession.customer_account_id == viewer.account_id)
+    traces = [t for t in session.scalars(stmt) if t.latency_ms is not None]
+    latencies = sorted(t.latency_ms for t in traces if t.latency_ms is not None)
+    tickets = len({t.complaint_case_id for t in traces if t.complaint_case_id})
+    prompt = sum(t.prompt_tokens for t in traces)
+    completion = sum(t.completion_tokens for t in traces)
+    costs = [cost_usd(t.model_id, t.prompt_tokens, t.completion_tokens) for t in traces]
+    priced = sum((c for c in costs if c is not None), Decimal(0))
+    models: dict[str, int] = {}
+    for t in traces:
+        models[t.model_id or "unknown"] = models.get(t.model_id or "unknown", 0) + 1
+    return {
+        "turns": len(traces),
+        "tickets": tickets,
+        "p50_ms": _percentile(latencies, 50),
+        "p95_ms": _percentile(latencies, 95),
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "tokens_per_ticket": round((prompt + completion) / tickets) if tickets else None,
+        "cost_usd": _money_string(priced),
+        "cost_usd_per_ticket": _money_string(priced / tickets) if tickets else None,
+        "unpriced_turns": sum(c is None for c in costs),
+        "models": models,
+        "prices": {
+            "source": PRICE_SOURCE,
+            "as_of": PRICES_AS_OF,
+            "usd_per_million": {m: [str(i), str(o)] for m, (i, o) in PRICES.items()},
+        },
     }
