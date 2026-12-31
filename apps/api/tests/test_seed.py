@@ -248,23 +248,25 @@ def test_reseeding_adds_nothing(db: Session) -> None:
 
 
 @pytest.mark.integration
-def test_reset_rebuilds_an_identical_workspace(db: Session) -> None:
-    before = database_fingerprint(db)
-    result = seed_template(db, reset=True)
+def test_reset_rebuilds_an_identical_workspace(migration_db: Session) -> None:
+    before = database_fingerprint(migration_db)
+    result = seed_template(migration_db, reset=True)
     assert result.created is True
-    after = database_fingerprint(db)
+    after = database_fingerprint(migration_db)
     assert after == before, sorted(k for k in before if before[k] != after.get(k))
 
 
 @pytest.mark.integration
-def test_workspace_reset_preserves_audit_events(db: Session) -> None:
-    ws = db.execute(select(Workspace).where(Workspace.slug == TEMPLATE_SLUG)).scalar_one()
-    event_ids = list(db.scalars(select(AuditEvent.id).where(AuditEvent.workspace_id == ws.id)))
+def test_workspace_reset_preserves_audit_events(migration_db: Session) -> None:
+    ws = migration_db.execute(select(Workspace).where(Workspace.slug == TEMPLATE_SLUG)).scalar_one()
+    event_ids = list(
+        migration_db.scalars(select(AuditEvent.id).where(AuditEvent.workspace_id == ws.id))
+    )
     assert event_ids
 
-    seed_template(db, reset=True)
+    seed_template(migration_db, reset=True)
 
-    retained = db.scalars(select(AuditEvent).where(AuditEvent.id.in_(event_ids))).all()
+    retained = migration_db.scalars(select(AuditEvent).where(AuditEvent.id.in_(event_ids))).all()
     assert len(retained) == len(event_ids)
     assert all(event.workspace_id is None for event in retained)
 

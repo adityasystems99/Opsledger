@@ -352,7 +352,7 @@ def test_editing_a_recorded_clause_is_refused(db: Session) -> None:
 
 
 @pytest.mark.integration
-def test_database_refuses_to_update_or_delete_policy_history(db: Session) -> None:
+def test_database_refuses_to_update_or_delete_policy_history(migration_db: Session) -> None:
     for statement in (
         "UPDATE policy_clauses SET content = 'x' WHERE clause_id = 'POL-01-2.1'",
         "UPDATE policy_clauses SET effective_to = DATE '2026-12-01' WHERE clause_id = 'POL-01-2.1'",
@@ -360,8 +360,8 @@ def test_database_refuses_to_update_or_delete_policy_history(db: Session) -> Non
         "UPDATE policy_versions SET change_summary = 'x'",
         "DELETE FROM policy_relationships",
     ):
-        with rejected(db, "append-only"):
-            db.execute(text(statement))
+        with rejected(migration_db, "append-only"):
+            migration_db.execute(text(statement))
 
 
 @pytest.mark.integration

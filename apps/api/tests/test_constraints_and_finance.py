@@ -189,8 +189,8 @@ def test_a_customer_with_order_history_cannot_be_deleted_piecemeal(db: Session) 
         db.execute(text("DELETE FROM customers WHERE customer_ref = 'C07'"))
 
 
-def test_workspace_purge_removes_every_workspace_row(db: Session) -> None:
-    assert purge_workspace(db, TEMPLATE_SLUG)
+def test_workspace_purge_removes_every_workspace_row(migration_db: Session) -> None:
+    assert purge_workspace(migration_db, TEMPLATE_SLUG)
     for table in (
         "customers", "customer_accounts", "addresses", "orders", "order_items", "shipments",
         "shipment_events", "payment_records", "refund_requests", "refund_transactions",
@@ -198,9 +198,9 @@ def test_workspace_purge_removes_every_workspace_row(db: Session) -> None:
         "complaint_messages", "damage_claims", "claim_assessments", "financial_ledger_entries",
         "idempotency_records",
     ):  # fmt: skip
-        assert scalar(db, f"SELECT count(*) FROM {table}") == 0, table
+        assert scalar(migration_db, f"SELECT count(*) FROM {table}") == 0, table
     # Global policy history is not part of a workspace and survives.
-    assert scalar(db, "SELECT count(*) FROM policy_clauses") != 0
+    assert scalar(migration_db, "SELECT count(*) FROM policy_clauses") != 0
 
 
 # --- check and unique constraints -----------------------------------------------------------
@@ -657,19 +657,19 @@ def test_seeded_ledger_matches_payments_and_refunds(db: Session) -> None:
 # --- append-only tables ---------------------------------------------------------------------
 
 
-def test_shipment_events_cannot_be_updated_or_deleted(db: Session) -> None:
-    event = db.execute(select(ShipmentEvent).limit(1)).scalar_one()
-    with rejected(db, "append-only"):
+def test_shipment_events_cannot_be_updated_or_deleted(migration_db: Session) -> None:
+    event = migration_db.execute(select(ShipmentEvent).limit(1)).scalar_one()
+    with rejected(migration_db, "append-only"):
         event.description = "edited"
-    with rejected(db, "append-only"):
-        db.execute(text("DELETE FROM shipment_events WHERE id = :id"), {"id": event.id})
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("DELETE FROM shipment_events WHERE id = :id"), {"id": event.id})
 
 
-def test_ledger_entries_cannot_be_updated_or_deleted(db: Session) -> None:
-    with rejected(db, "append-only"):
-        db.execute(text("UPDATE financial_ledger_entries SET amount = amount + 1"))
-    with rejected(db, "append-only"):
-        db.execute(text("DELETE FROM financial_ledger_entries"))
+def test_ledger_entries_cannot_be_updated_or_deleted(migration_db: Session) -> None:
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("UPDATE financial_ledger_entries SET amount = amount + 1"))
+    with rejected(migration_db, "append-only"):
+        migration_db.execute(text("DELETE FROM financial_ledger_entries"))
 
 
 def test_truncate_is_blocked_on_append_only_tables(migration_db: Session) -> None:
@@ -699,9 +699,9 @@ def test_audit_and_security_events_are_append_only(migration_db: Session) -> Non
         migration_db.execute(text("UPDATE security_events SET severity = 'INFO'"))
 
 
-def test_workspace_purge_cannot_cascade_delete_security_events(db: Session) -> None:
-    ws = workspace(db)
-    db.add(
+def test_workspace_purge_cannot_cascade_delete_security_events(migration_db: Session) -> None:
+    ws = workspace(migration_db)
+    migration_db.add(
         SecurityEvent(
             workspace_id=ws.id,
             event_type="PROMPT_INJECTION_SUSPECTED",
@@ -712,9 +712,9 @@ def test_workspace_purge_cannot_cascade_delete_security_events(db: Session) -> N
             detected_at=NOW,
         )
     )
-    db.flush()
-    with rejected(db, "foreign key constraint"):
-        purge_workspace(db, ws.slug)
+    migration_db.flush()
+    with rejected(migration_db, "foreign key constraint"):
+        purge_workspace(migration_db, ws.slug)
 
 
 def test_seeded_reference_data_is_stable_uuid5(db: Session) -> None:

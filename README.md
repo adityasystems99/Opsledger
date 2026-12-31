@@ -29,8 +29,8 @@ Stop with `docker compose down`. Add `-v` to delete the database as well.
 
 The database bootstrap role is a PostgreSQL superuser used only inside the database
 container. `opsledger_migrator` owns schema objects and is used only by Alembic.
-`opsledger_app` is the non-superuser runtime and seed role; it cannot update or delete
-`audit_events` or `security_events`. On an older local volume created before these roles
+`opsledger_app` is the non-superuser runtime and seed role; it cannot update or delete any
+append-only table, so `seed --reset` connects with `MIGRATION_DATABASE_URL`. On an older local volume created before these roles
 existed, run the mounted bootstrap script once before recreating the API:
 
 ```bash

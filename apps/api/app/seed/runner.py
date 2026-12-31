@@ -29,7 +29,8 @@ class SeedResult:
 
 def purge_workspace(session: Session, slug: str) -> bool:
     """Delete a workspace and everything in it. Append-only tables allow DELETE only while
-    ``opsledger.allow_purge`` is on, and only for this transaction (SET LOCAL)."""
+    ``opsledger.allow_purge`` is on (SET LOCAL, so only for this transaction) and only when
+    the session logged in as the schema owner; the runtime role is refused."""
     ws = session.scalar(select(Workspace).where(Workspace.slug == slug))
     if ws is None:
         return False

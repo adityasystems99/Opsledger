@@ -30,9 +30,14 @@ from app.seed.runner import seed_template
 ALEMBIC_INI = DEFAULT_POLICY_DIR.parent / "alembic.ini"
 
 
-def _factory() -> sessionmaker[Session]:
+def _factory(*, owner: bool = False) -> sessionmaker[Session]:
+    """Sessions as the runtime role, or as the schema owner for work the runtime role may
+    not do (purging a workspace)."""
     settings = Settings()  # type: ignore[call-arg]
-    return make_session_factory(make_engine(settings.database_url.get_secret_value()))
+    url = settings.migration_database_url if owner else settings.database_url
+    if url is None:
+        raise SystemExit("error: MIGRATION_DATABASE_URL must be set to reset a workspace")
+    return make_session_factory(make_engine(url.get_secret_value()))
 
 
 def _embedder(name: str) -> Embedder | None:
@@ -69,7 +74,7 @@ def cmd_ingest(_: argparse.Namespace) -> None:
 
 
 def cmd_seed(args: argparse.Namespace) -> None:
-    with session_scope(_factory()) as session:
+    with session_scope(_factory(owner=args.reset)) as session:
         result = seed_template(session, reset=args.reset)
     state = "created" if result.created else "already present (no changes)"
     print(f"workspace {result.workspace_slug}: {state}; checksum {result.checksum[:12]}")
