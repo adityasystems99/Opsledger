@@ -30,7 +30,7 @@ The product completion work below (M7) was merged into `main` (`e69b798`) and re
 
 | Check | Result |
 |---|---|
-| Backend tests (`pytest`) | 346 passed in the full run; 1 test added afterwards passed on its own |
+| Backend tests (`pytest`) | 346 passed in the full run; 2 tests added afterwards passed on their own |
 | Lint, format, types (`ruff`, `mypy --strict`) | clean |
 | Evaluations, offline interpreter, on `0b052eb` | mandatory 15/15, data checks 5/5 |
 | Evaluations, live model | each of 15 passed on earlier code, not in a single run: [record](docs/evaluations/README.md) |
@@ -41,6 +41,7 @@ The product completion work below (M7) was merged into `main` (`e69b798`) and re
 | CI on `main` at `e69b798` (api, web, image, secrets) | pass |
 | Live site after release: test order, approval, refund, safe retry, lost reply reconciled, delivery note, filters, chat restore, reset cancelled, 390 px, no console errors | pass, one payment per refund |
 | Live site access: no session 401, no CSRF header 403, another visitor's order 404 | pass |
+| Fixed after release (`bf91fe6`), re-checked live: the approval pop-up closed by itself; an early preview click was lost; undelivered cash-on-delivery orders showed as paid | pass |
 
 Clicked through in the browser: test order to succeeded refund with one payment; retry still one
 payment; note saved and still there on reopening; reload keeps the step; lost reply shown as
@@ -58,11 +59,8 @@ Damage-claim evidence and assessment are covered by tests, not clicked through i
 
 ## Remaining
 
-1. Fix: after choosing a chaos order, a decision preview clicked within about a second can be
-   discarded by a redraw; clicking again works.
-2. Fix: a cash-on-delivery test order that is not yet delivered still records a captured payment.
-3. Write the post-mortem section of the README (to be written by the author).
-4. Set the GitHub description and topics, and pin the repository.
+1. Write the post-mortem section of the README (to be written by the author).
+2. Set the GitHub description and topics, and pin the repository.
 
 ## Security review
 
