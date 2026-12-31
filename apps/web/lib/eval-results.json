@@ -4,9 +4,9 @@
       "key": "offline",
       "label": "Offline rules",
       "model": "offline-rules",
-      "commit": "7489002",
+      "commit": "0b052eb",
       "uncommitted": false,
-      "started_at": "2026-12-31T15:37:47.823932+00:00"
+      "started_at": "2026-12-31T16:30:04.784041+00:00"
     },
     {
       "key": "live-1",
