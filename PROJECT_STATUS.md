@@ -30,6 +30,11 @@ Branch `phase-1-data-foundation`. Not merged into `main`, not pushed, not deploy
 
 Damage-claim evidence and assessment are covered by tests, not clicked through in a browser.
 
+The full suite ran before the last backend change (server tool-call limit lowered from 6 to
+4). After it: lint and types clean, 22 agent, API and health tests passed, offline
+evaluations 15/15 and 5/5. The browser checks used the current frontend; repeat them after
+any frontend redesign.
+
 ## Security review
 
 One independent review of the money and access paths reported six defects. All are fixed:
@@ -62,14 +67,16 @@ those services).
   takes about 4 requests. After that the app answers with the rule-based interpreter and says
   so in the reply.
 - The offline interpreter recognises a narrow set of phrasings.
+- The running app retrieves policies with BM25 only; vector search with rank fusion is built
+  but optional and not enabled.
+- Latency and token counts are recorded per turn; cost in money is not computed.
 - The payment provider and carrier are simulators.
 - A severe-delay refund does not cancel the dispatched shipment, although POL-02-2.2 treats it
   as a cancellation. No seeded order qualifies with the demo's business date.
 - A transaction handed to manual review has no screen to close it.
 - Someone who forges client addresses can exhaust the shared rate limit and block others.
 - Damage evidence is a text description; no images are stored or analysed.
-- Retrieval is keyword (BM25). Vector search is optional and not in the Docker image.
-  Recall was tuned on the queries used to measure it.
+- Retrieval recall was tuned on the queries used to measure it.
 - Rate limits are in memory, so one API instance. Demo workspaces expire but are not purged.
 - No seeded order is both returnable and above the senior-approval limit, so that path is not
   exercised end to end.

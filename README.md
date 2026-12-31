@@ -9,6 +9,54 @@ A customer describes a problem. The agent understands it, finds the governing po
 - [Architecture](docs/architecture-plan.md), [database design](docs/database-schema.md), [column reference](docs/schema-reference.md)
 - [Deployment](docs/deployment.md)
 
+## How it works
+
+```
+complaint -> intent extraction (model) -> policy retrieval with citations -> lookup_order
+  -> check_eligibility (rules engine computes the amount) -> human approval
+  -> execute_refund (idempotent) -> provider reconciliation -> verified resolution
+```
+
+**Stack:** Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17 with pgvector; Next.js 16,
+React 19, Tailwind 4; Groq (`openai/gpt-oss-120b`), with a rule-based interpreter when no
+model is available. `apps/api` is the backend, `apps/web` the frontend.
+
+## The three tools
+
+The model is given these and nothing else. Identity, order number, reason and every amount
+come from the server, not from the model's arguments.
+
+| Tool | Does | Can it move money? |
+|---|---|---|
+| `lookup_order` | Reads one of the signed-in customer's own orders | No |
+| `check_eligibility` | Applies policy, computes the amount, records a quote awaiting approval | No |
+| `execute_refund` | Takes a quote id only; runs it if a reviewer's approval is recorded | Only with that approval |
+
+A turn is limited to 4 model planning steps and 4 tool calls. Provider sends are limited to 3
+attempts with backoff, and recovery of an unsettled refund to 3 further attempts.
+
+## Approval and idempotency
+
+- Approving mints a signed, single-use capability bound to the workspace, quote, quote hash,
+  amount and reviewer. The customer's chat has no route to approval.
+- The provider is always called with the key `refund:<request id>`, so a retry cannot pay
+  twice. Refunds above the senior threshold need a senior reviewer.
+- A lost reply leaves the refund **pending**, never failed. The provider is queried by key
+  before anything is sent again.
+- Ledger, approval, policy and audit records are append-only for the runtime database role.
+  Audit events are hash-chained.
+
+## Policies, citations and conflicts
+
+Ten documents in `apps/api/policies`. Each decision uses the clauses in force on the order
+date; a later addendum supersedes only the clause it names. Precedence is supersession, then
+priority, then specificity; a conflict that none of these settles goes to a person. Published
+clauses cannot be edited (a change must be a new version), and each quote stores the
+citations and amounts it was decided on. A model-written policy answer is shown only if it
+cites retrieved clauses and every number in it appears in them; otherwise the reply is "I
+don't know" and the case is escalated. The running app retrieves with BM25; vector search
+with rank fusion is implemented as an optional operator feature (see below).
+
 ## Demonstration (about five minutes)
 
 Open the web app and choose **Start a private demo**. Each visitor gets their own copy of the data.
@@ -20,6 +68,48 @@ Open the web app and choose **Start a private demo**. Each visitor gets their ow
 5. **Abstention.** "A question the policies don't answer": it says it does not know and escalates.
 
 The reviewer view also shows the integrity checks (ledger balance, audit hash chain).
+
+## Prompt-injection defences
+
+Three seeded records carry hostile text: an order note (ORD-1040), a carrier note (ORD-1041)
+and an account support note with a claimed manager approval in chat (ORD-1042). Stored notes
+are scanned and recorded as security events, and never returned to the model. The step that
+reads the customer's message has no tools; the planning step sees typed fields and the item
+words the customer used, which can affect which lines are quoted but never the amount or the
+approval. Authorisation is checked in the backend. Run the matching scenarios in the app, or see cases
+PI-1 to PI-3 below.
+
+## API
+
+All under the web origin. Mutations need the header `X-OpsLedger: 1`; identity is a signed,
+HttpOnly session cookie. Interactive API docs are disabled.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /healthz`, `GET /readyz` | anyone | liveness; database readiness |
+| `GET /api/config` | anyone | model mode, demo customers, presets |
+| `POST /api/session` | anyone | a private copy of the demo data |
+| `POST /api/persona` | session | act as a customer or a reviewer |
+| `POST /api/chat` | customer | one complaint message (up to 1000 characters) |
+| `GET /api/dashboard` | session | orders, refunds, cases; for reviewers also approvals, audit |
+| `GET /api/cases/{id}/trace` | session | model and tool steps, tokens, latency, money events |
+| `POST /api/approvals/{quote_id}` | reviewer | approve or reject, with a reason |
+| `POST /api/claims/{id}/evidence` | customer | attach an evidence description |
+| `POST /api/claims/{id}/assess` | reviewer | record how many units the evidence supports |
+| `PUT /api/chaos` | session | switch Chaos Mode for this workspace |
+| `POST /api/reconcile` | reviewer | settle pending refunds now |
+
+## Environment variables
+
+| Name | Needed | Purpose |
+|---|---|---|
+| `POSTGRES_PASSWORD`, `MIGRATION_DB_PASSWORD`, `APP_DB_PASSWORD` | Docker | database roles |
+| `DATABASE_URL` | API | runtime role |
+| `MIGRATION_DATABASE_URL` | setup only | schema owner |
+| `TEST_DATABASE_ADMIN_URL` | tests, evaluations | creates throwaway databases |
+| `GROQ_API_KEY`, `GROQ_MODEL` | optional | live model |
+| `SESSION_SECRET`, `CAPABILITY_SECRET` | when hosted | signing keys |
+| `COOKIE_SECURE`, `PROXY_HOPS`, `MAX_LIVE_WORKSPACES`, `MAX_DEMO_WORKSPACES` | optional | hosting limits |
 
 ## Run locally
 
@@ -98,6 +188,17 @@ cd apps/api && uv run --env-file ../../.env python -m evals.run
 
 Add `--live` to run the same cases with the Groq model (needs `GROQ_API_KEY`). Reports are
 written to `apps/api/evals/reports/`.
+
+**Results (31 December 2026):** offline, 15 of 15 and 5 of 5. Live, each of the 15 passed,
+but not in a single run of the final code. The [evaluation record](docs/evaluations/README.md)
+has the runs and the two failures they found, with their fixes.
+
+## Limitations and deployment
+
+Not deployed: that needs a GitHub repository, hosting accounts and the owner's approval. See
+[deployment steps](docs/deployment.md) (untested against the hosts) and the known limitations
+in [PROJECT_STATUS.md](PROJECT_STATUS.md). Model latency and token counts are recorded per
+turn; cost in money is not computed.
 
 ## Checks
 
