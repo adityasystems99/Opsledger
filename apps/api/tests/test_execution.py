@@ -5,6 +5,7 @@ These commit, so each test gets its own database.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -17,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import (
+    ApprovalRequest,
     CustomerAccount,
     FinancialLedgerEntry,
     Order,
@@ -32,7 +34,7 @@ from app.domain.enums import RefundReason
 from app.policy.corpus import load_corpus
 from app.policy.indexing import index_policies
 from app.policy.ingest import ingest_corpus
-from app.providers.simulator import Faults
+from app.providers.simulator import Faults, PaymentSimulator, ProviderUnavailable
 from app.security import capability
 from app.seed.runner import seed_template
 from app.seed.scenarios import TEMPLATE_SLUG
@@ -44,10 +46,16 @@ from app.tools.contracts import (
     ExecutionStatus,
     ItemClaim,
 )
-from app.transactions.approval import ApprovalError, Reviewer, decide, senior_threshold
-from app.transactions.executor import CapabilityRejected, execute_refund, redeem
+from app.transactions.approval import (
+    ApprovalError,
+    Reviewer,
+    capability_for,
+    decide,
+    senior_threshold,
+)
+from app.transactions.executor import CapabilityRejected, _claim, execute_refund, redeem
 from app.transactions.integrity import verify
-from app.transactions.reconciler import reconcile
+from app.transactions.reconciler import MAX_RECOVERY_ATTEMPTS, reconcile
 from tests.conftest import _base_url, _create_database, _drop_database, alembic_config
 from tests.test_tools import principal
 
@@ -288,3 +296,24 @@ def test_an_approval_that_never_executed_is_picked_up(factory: Factory) -> None:
     assert reconcile(factory, sleep=no_sleep) == 0
     assert refunds_at_provider(factory) == 1
     assert_books_balance(factory)
+
+
+def test_recovery_attempts_are_limited_separately_from_send_attempts(factory: Factory) -> None:
+    request = quote(factory, "C11", "ORD-CHAOS-TIMEOUT", RR.CANCELLATION)
+
+    class NoCarrier(PaymentSimulator):
+        def cancel_shipment(self, workspace_id: uuid.UUID, key: str) -> str:
+            raise ProviderUnavailable("carrier down")
+
+    approve(factory, request)  # approved, then the carrier cannot be reached on recovery
+    with session_scope(factory) as session:
+        token = capability_for(session.scalars(select(ApprovalRequest).where(
+            ApprovalRequest.refund_request_id == request.quote_id)).one())  # fmt: skip
+    _claim(factory, token)  # the process dies right after claiming
+    provider = NoCarrier(factory)
+    for _ in range(MAX_RECOVERY_ATTEMPTS):
+        assert reconcile(factory, provider=provider, sleep=no_sleep) == 0
+    assert reconcile(factory, provider=provider, sleep=no_sleep) == 1
+    assert execute(factory, "C11", request).status == ExecutionStatus.ESCALATED
+    assert refunds_at_provider(factory) == 0
+    assert reconcile(factory, provider=provider, sleep=no_sleep) == 0

@@ -10,12 +10,13 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.agent.brain import BrainUnavailable, Intent
+from app.agent.brain import MAX_TOOL_CALLS, BrainUnavailable, Intent, Task, Tools
 from app.agent.groq import GroqBrain
 from app.agent.offline import OfflineBrain
-from app.agent.orchestrator import Agent, TurnReply, start_session
+from app.agent.orchestrator import Agent, TurnReply, _with_stated_reason, start_session
 from app.db.models import (
     AgentToolEvent,
+    AgentTrace,
     ApprovalRequest,
     Customer,
     CustomerAccount,
@@ -23,7 +24,7 @@ from app.db.models import (
     RefundTransaction,
     SecurityEvent,
 )
-from app.domain.enums import WorkspaceKind
+from app.domain.enums import RefundReason, WorkspaceKind
 from app.transactions.approval import Reviewer, decide
 from app.transactions.assessment import assess_claim
 from app.transactions.executor import redeem
@@ -190,3 +191,52 @@ def test_groq_brain_calls_tools_and_fails_closed() -> None:
     assert ran == ["lookup_order"] and calls[0] == "Bearer test-key"
     with pytest.raises(BrainUnavailable, match="quota"):
         brain.extract("hello", {})
+
+
+class _NoReason(OfflineBrain):
+    """What the live model did: understands the request but leaves the reason empty."""
+
+    def extract(self, message: str, slots: dict[str, Any]) -> Intent:
+        return super().extract(message, slots).model_copy(update={"reason": None})
+
+
+def test_a_plain_return_is_quoted_when_the_model_gives_no_reason() -> None:
+    intent = _NoReason().extract("Return the kettle on ORD-1033.", {})
+    assert intent.reason is None
+    filled = _with_stated_reason(intent, "Return the kettle on ORD-1033.", {})
+    assert filled.reason == RefundReason.CHANGE_OF_MIND
+    kept = _with_stated_reason(intent, "Return it.", {"order_number": "ORD-1033", "reason": "X"})
+    assert kept.reason is None
+    vague = _NoReason().extract("I want money back for ORD-1033.", {})
+    assert _with_stated_reason(vague, "I want money back for ORD-1033.", {}).reason is None
+
+
+class _Down(OfflineBrain):
+    name = "down"
+
+    def extract(self, message: str, slots: dict[str, Any]) -> Intent:
+        raise BrainUnavailable("quota used up")
+
+
+class _Greedy(OfflineBrain):
+    def act(self, task: Task, tools: Tools) -> None:
+        for _ in range(MAX_TOOL_CALLS + 4):
+            tools("lookup_order", {})
+
+
+def test_an_unavailable_model_falls_back_and_says_so(chat: Any) -> None:
+    conversation = chat("C30")
+    conversation.agent = Agent(conversation.factory, _Down, OfflineBrain)
+    turn = conversation.say("Return the kettle on ORD-1033.")
+    assert (turn.decision, turn.amount) == ("ELIGIBLE", "1433.82")
+    assert "rule-based interpreter answered" in turn.reply
+    trace = conversation.all(AgentTrace)[-1]
+    assert trace.model_id == "offline-rules"
+    assert "fallback" in [step["step"] for step in trace.details["steps"]]
+
+
+def test_the_server_limits_tool_calls_whatever_the_planner_asks(chat: Any) -> None:
+    conversation = chat("C30")
+    conversation.agent = Agent(conversation.factory, _Greedy)
+    conversation.say("Return the kettle on ORD-1033.")
+    assert len(conversation.all(AgentToolEvent)) == MAX_TOOL_CALLS

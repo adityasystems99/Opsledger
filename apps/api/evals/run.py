@@ -41,7 +41,14 @@ from evals.harness import (
     summarise,
     write_report,
 )
-from evals.model import CASES_DIR, load_cases, validate_mandatory
+from evals.model import (
+    CASES_DIR,
+    CaseResult,
+    EvalCase,
+    load_cases,
+    validate_mandatory,
+)
+from evals.pacing import Quota
 from evals.scenarios import build_runners
 
 API_DIR = Path(__file__).resolve().parents[1]
@@ -55,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         "--live",
         action="store_true",
         help="use the Groq model named by GROQ_MODEL instead of the offline interpreter",
+    )
+    parser.add_argument(
+        "--case", action="append", default=[], help="run only this mandatory case (repeatable)"
     )
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -71,11 +81,19 @@ def main(argv: list[str] | None = None) -> int:
         key = config.groq_api_key.get_secret_value().strip() if config.groq_api_key else ""
         if not key:
             raise RuntimeError("--live needs GROQ_API_KEY")
-        runners = build_runners(lambda: GroqBrain(key, config.groq_model))
+        quota = Quota()
+        client = quota.client()
+        runners = build_runners(lambda: GroqBrain(key, config.groq_model, client=client))
         mode, brain = EvalMode.LIVE, config.groq_model
     mandatory = load_cases(CASES_DIR / "mandatory.yaml")
     validate_mandatory(mandatory)
     foundation = load_cases(CASES_DIR / "foundation.yaml")
+    if args.case:
+        unknown = set(args.case) - {c.id for c in mandatory}
+        if unknown:
+            parser.error(f"unknown case: {', '.join(sorted(unknown))}")
+        mandatory = [c for c in mandatory if c.id in args.case]
+        foundation = []
 
     started = utcnow()
     with scratch_database(
@@ -103,8 +121,17 @@ def main(argv: list[str] | None = None) -> int:
                 ingest_corpus(session, load_corpus())
                 seeded = seed_template(session)
                 index_policies(session)
+
+            def measured(case: EvalCase) -> CaseResult:
+                result = run_case(case, factory, runners=runners)
+                if args.live:  # each case costs quota, so show it as soon as it is known
+                    wrong = [f"{a.check}: {a.detail}" for a in result.assertions if not a.passed]
+                    print(f"{case.id} {result.status.value} {result.error or ''} {wrong}",
+                          flush=True)  # fmt: skip
+                return result
+
             suites = {
-                "mandatory": [run_case(c, factory, runners=runners) for c in mandatory],
+                "mandatory": [measured(c) for c in mandatory],
                 "foundation": [run_case(c, factory) for c in foundation],
             }
         finally:
@@ -142,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             target.dispose()
 
+    if args.live:
+        print(f"\nmodel requests sent: {quota.requests}; left today: {quota.remaining_requests}")
     print(f"\nreport: {md_path}")
     bad = sum(summarise(r).failed + summarise(r).errored for r in suites.values())
     return 1 if bad else 0

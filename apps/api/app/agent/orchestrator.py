@@ -18,7 +18,15 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agent.brain import Brain, BrainUnavailable, Intent, IntentKind, Task
+from app.agent.brain import (
+    MAX_TOOL_CALLS,
+    Brain,
+    BrainUnavailable,
+    Intent,
+    IntentKind,
+    Task,
+)
+from app.agent.offline import reason_of
 from app.agent.render import abstain, clause_numbers_supported, quote_reply, status_reply
 from app.db.base import utcnow
 from app.db.models import (
@@ -110,6 +118,7 @@ class _Turn:
     message: str
     steps: list[dict[str, Any]] = field(default_factory=list)
     tool_calls: int = 0
+    allowance: int = MAX_TOOL_CALLS
     lookup: LookupOrderResult | None = None
     check: CheckEligibilityResult | None = None
     claimed_items: list[dict[str, int]] = field(default_factory=list)
@@ -156,6 +165,17 @@ def add_message(session: Session, case_id: uuid.UUID, author: MessageAuthor, bod
     return sequence
 
 
+def _with_stated_reason(intent: Intent, message: str, slots: dict[str, Any]) -> Intent:
+    """A model may leave the reason empty for a plain "return this" or "cancel that". The
+    keyword rules fill that gap only: they never replace a reason already given."""
+    new_order = intent.order_number and intent.order_number != slots.get("order_number")
+    if intent.kind != IntentKind.REFUND_REQUEST or intent.reason:
+        return intent
+    if slots.get("reason") and not new_order:
+        return intent
+    return intent.model_copy(update={"reason": reason_of(message)})
+
+
 def _open_case(session: Session, conversation: ConversationSession) -> ComplaintCase:
     case = (
         session.get(ComplaintCase, conversation.complaint_case_id)
@@ -186,24 +206,45 @@ def _open_case(session: Session, conversation: ConversationSession) -> Complaint
 
 
 class Agent:
-    def __init__(self, factory: sessionmaker[Session], brain_factory: Callable[[], Brain]) -> None:
+    def __init__(
+        self,
+        factory: sessionmaker[Session],
+        brain_factory: Callable[[], Brain],
+        fallback: Callable[[], Brain] | None = None,
+    ) -> None:
         self._factory = factory
         self._brain_factory = brain_factory
+        self._fallback = fallback
 
     def handle(self, session_id: uuid.UUID, message: str) -> TurnReply:
         started = time.perf_counter()
         brain = self._brain_factory()
         turn = self._open(session_id, message, brain.name)
+        before = dict(turn.slots)
         try:
-            intent = brain.extract(message, turn.slots)
-            turn.steps.append({"step": "understand", "intent": intent.model_dump(mode="json")})
-            self._flag(turn, intent)
-            reply = self._route(brain, turn, intent)
+            reply = self._turn(brain, turn, message)
         except BrainUnavailable as exc:
-            turn.status = TraceStatus.FAILED
-            turn.steps.append({"step": "error", "detail": str(exc)})
-            reply = f"The assistant is unavailable right now: {exc}. Please try again."
+            if self._fallback is None:
+                turn.status = TraceStatus.FAILED
+                turn.steps.append({"step": "error", "detail": str(exc)})
+                reply = f"The assistant is unavailable right now: {exc}. Please try again."
+            else:  # answer with the stand-in, and say so
+                turn.steps.append({"step": "fallback", "detail": str(exc)})
+                turn.slots.clear()
+                turn.slots.update(before)
+                turn.allowance = MAX_TOOL_CALLS
+                brain = self._fallback()
+                reply = (
+                    f"{self._turn(brain, turn, message)}\n\n(The language model is unavailable, "
+                    "so the built-in rule-based interpreter answered.)"
+                )
         return self._close(turn, brain, reply, int((time.perf_counter() - started) * 1000))
+
+    def _turn(self, brain: Brain, turn: _Turn, message: str) -> str:
+        intent = _with_stated_reason(brain.extract(message, turn.slots), message, turn.slots)
+        turn.steps.append({"step": "understand", "intent": intent.model_dump(mode="json")})
+        self._flag(turn, intent)
+        return self._route(brain, turn, intent)
 
     # -- transactions around the turn ---------------------------------------------------
 
@@ -276,6 +317,7 @@ class Agent:
             add_message(session, turn.case_id, MessageAuthor.AGENT, reply)
             trace = session.get_one(AgentTrace, turn.trace_id)
             trace.status = turn.status.value
+            trace.model_id = brain.name
             trace.step_count = len(turn.steps)
             trace.model_call_count = brain.usage.model_calls
             trace.prompt_tokens = brain.usage.prompt_tokens
@@ -415,6 +457,10 @@ class Agent:
         """Run one of the three tools. Identity and the typed facts are ours, not the model's."""
         started = utcnow()
         begun = time.perf_counter()
+        if turn.allowance <= 0:
+            turn.steps.append({"step": "tool_refused", "tool": name[:80], "detail": "limit"})
+            return {"error": "the tool call limit for this message is reached"}
+        turn.allowance -= 1
         turn.tool_calls += 1
         slots = turn.slots
         status, error, result = ToolEventStatus.SUCCEEDED, None, {}

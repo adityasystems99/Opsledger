@@ -10,12 +10,14 @@ type Line = { author: "you" | "agent"; text: string; reply?: ChatReply };
 
 export function Chat({
   script,
+  beforeSend,
   onReply,
   onReview,
 }: {
   script: string[];
+  beforeSend: () => Promise<void>;
   onReply: (reply: ChatReply) => void;
-  onReview: () => void;
+  onReview: (quoteId: string) => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState(script[0] ?? "");
@@ -31,6 +33,7 @@ export function Chat({
     setError(null);
     setLines((current) => [...current, { author: "you", text: message }]);
     try {
+      await beforeSend();
       const reply = await api<ChatReply>("/api/chat", "POST", { message });
       setLines((current) => [...current, { author: "agent", text: reply.reply, reply }]);
       setText(queue[0] ?? "");
@@ -68,7 +71,11 @@ export function Chat({
                   </code>
                 ))}
                 {line.reply.quote_id && (
-                  <button type="button" className="underline" onClick={onReview}>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => onReview(line.reply!.quote_id!)}
+                  >
                     Switch to reviewer to approve
                   </button>
                 )}

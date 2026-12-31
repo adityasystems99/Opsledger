@@ -23,6 +23,7 @@ export function App() {
   const [tick, setTick] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -62,8 +63,12 @@ export function App() {
 
   async function become(role: string, ref: string, senior = false, turns: string[] = []) {
     await api("/api/persona", "POST", { role, customer: ref, senior });
+    setReviewing(null);
+    // The transcript stays on screen through a role change; a new customer starts a new one.
+    if (ref !== customer || turns.length > 0) {
+      setScript((current) => ({ id: current.id + 1, turns }));
+    }
     setCustomer(ref);
-    setScript((current) => ({ id: current.id + 1, turns }));
   }
 
   const start = () =>
@@ -192,25 +197,37 @@ export function App() {
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
-          {reviewer ? (
+          {reviewer && (
             <Approvals
               items={data.approvals ?? []}
+              openId={reviewing}
+              onOpen={setReviewing}
               onChange={(message) => {
                 setNotice(message);
                 void refresh();
               }}
             />
-          ) : (
-            <Chat
-              key={script.id}
-              script={script.turns}
-              onReply={(reply) => {
-                setCaseId(reply.case_id);
-                void refresh();
-              }}
-              onReview={() => void run(() => become("REVIEWER", customer))}
-            />
           )}
+          <Chat
+            key={script.id}
+            script={script.turns}
+            beforeSend={async () => {
+              if (reviewer) {
+                await become("CUSTOMER", customer);
+                await refresh();
+              }
+            }}
+            onReply={(reply) => {
+              setCaseId(reply.case_id);
+              void refresh();
+            }}
+            onReview={(quoteId) =>
+              void run(async () => {
+                await become("REVIEWER", customer);
+                setReviewing(quoteId);
+              })
+            }
+          />
           <Claims
             role={data.role}
             claims={data.claims}

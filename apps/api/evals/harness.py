@@ -66,7 +66,8 @@ def run_case(
                     session.rollback()
                     assertions.extend(runner(factory, case))
         except Exception as exc:  # a broken case must be reported, not stop the run
-            error = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
+            error = f"{type(exc).__name__}: {next(iter(str(exc).splitlines()), '')}"
+            assertions.extend(getattr(exc, "checks", ()))  # what was observed before it
         finally:
             session.rollback()
 

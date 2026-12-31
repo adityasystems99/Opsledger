@@ -10,12 +10,16 @@ type Outcome = { status: string; reason?: string | null };
 
 export function Approvals({
   items,
+  openId,
+  onOpen,
   onChange,
 }: {
   items: Approval[];
+  openId: string | null;
+  onOpen: (quoteId: string | null) => void;
   onChange: (message: string) => void;
 }) {
-  const [open, setOpen] = useState<Approval | null>(null);
+  const open = items.find((item) => item.quote_id === openId) ?? null;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +33,8 @@ export function Approvals({
         approve,
         reason: reason.trim(),
       });
-      setOpen(null);
+      onOpen(null);
+      setReason("");
       const note = outcome.reason ? ` (${outcome.reason})` : "";
       onChange(`${open.number}: ${outcome.status.replaceAll("_", " ")}${note}`);
     } catch (failure) {
@@ -54,7 +59,7 @@ export function Approvals({
             <button
               className={button}
               onClick={() => {
-                setOpen(item);
+                onOpen(item.quote_id);
                 setReason("");
                 setError(null);
               }}
@@ -144,7 +149,7 @@ export function Approvals({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <button className={secondary} disabled={busy} onClick={() => setOpen(null)}>
+              <button className={secondary} disabled={busy} onClick={() => onOpen(null)}>
                 Close
               </button>
               <button

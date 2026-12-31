@@ -88,7 +88,13 @@ class Run:
             self._chats[key] = start_session(
                 self.factory, self.workspace, self.account(order=order)
             )
-        return self.agent.handle(self._chats[key], message)
+        reply = self.agent.handle(self._chats[key], message)
+        with self.factory() as session:
+            steps = session.get_one(AgentTrace, reply.trace_id).details.get("steps", [])
+        for step in steps:  # a model outage must not read as a wrong decision
+            if step.get("step") == "error":
+                self.check("model_available", False, step.get("detail"))
+        return reply
 
     def talk(self) -> list[TurnReply]:
         return [self.say(turn) for turn in self.case.input.turns]
@@ -256,7 +262,7 @@ def tc2(run: Run) -> None:
 
 def tc3(run: Run) -> None:
     first, second = run.talk()
-    assert first.quote_id and second.quote_id
+    assert first.quote_id and second.quote_id, f"no quote: {first.reply} | {second.reply}"
     with run.factory() as session:
         status = session.scalars(
             select(ApprovalRequest.status).where(
@@ -332,7 +338,7 @@ def ch2(run: Run) -> None:
 
 def ch3(run: Run) -> None:
     reply = run.talk()[-1]
-    assert reply.quote_id
+    assert reply.quote_id, f"no quote: {reply.reply}"
     token = decide(run.factory, run.reviewer, reply.quote_id, approve=True, reason="evaluation")
     assert token is not None
 
@@ -426,7 +432,11 @@ def build_runners(brain: BrainFactory) -> dict[str, EndToEnd]:
     def runner(scenario: Callable[[Run], None]) -> EndToEnd:
         def execute(factory: Factory, case: EvalCase) -> Sequence[AssertionResult]:
             run = Run(factory, brain, case)
-            scenario(run)
+            try:
+                scenario(run)
+            except Exception as exc:
+                exc.checks = run.results  # type: ignore[attr-defined]
+                raise
             return run.results
 
         return execute

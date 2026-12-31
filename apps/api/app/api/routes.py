@@ -117,7 +117,7 @@ class Services:
 
     def brain(self) -> Brain:
         if self.groq_key:
-            return GroqBrain(self.groq_key, self.settings.groq_model)
+            return GroqBrain(self.groq_key, self.settings.groq_model, max_wait=5)
         return OfflineBrain()
 
 
@@ -157,13 +157,25 @@ def build_router(services: Services) -> APIRouter:
             raise HTTPException(404, "no such demo customer")
         return found
 
-    def become(response: Response, workspace_id: uuid.UUID, persona: Persona) -> dict[str, Any]:
+    def become(
+        response: Response,
+        workspace_id: uuid.UUID,
+        persona: Persona,
+        previous: Viewer | None = None,
+    ) -> dict[str, Any]:
         if persona.role == "REVIEWER":
-            who = Viewer(workspace_id, "REVIEWER", senior=persona.senior)
+            # The conversation is remembered for the way back; chat still refuses this role.
+            who = Viewer(
+                workspace_id, "REVIEWER", previous.account_id if previous else None,
+                previous.session_id if previous else None, senior=persona.senior,
+            )  # fmt: skip
         else:
             with services.factory() as session:
                 account = account_of(session, workspace_id, persona.customer or "C30")
-            conversation = start_session(services.factory, workspace_id, account)
+            if previous and previous.account_id == account and previous.session_id:
+                conversation = previous.session_id  # pick up where this customer left off
+            else:
+                conversation = start_session(services.factory, workspace_id, account)
             who = Viewer(workspace_id, "CUSTOMER", account, conversation)
         services.sessions.issue(response, who)
         return {"role": who.role, "customer": persona.customer or "C30"}
@@ -202,14 +214,16 @@ def build_router(services: Services) -> APIRouter:
         body: Persona, request: Request, response: Response, who: Viewer = Depends(viewer)
     ) -> dict[str, Any]:
         services.limiter.check(request, "persona", 60)
-        return become(response, who.workspace_id, body)
+        return become(response, who.workspace_id, body, who)
 
     @router.post("/chat", dependencies=[Depends(require_csrf)])
     def chat(body: ChatIn, request: Request, who: Viewer = Depends(customer)) -> dict[str, Any]:
         services.limiter.check(request, "chat", 20)
         if who.session_id is None:
             raise HTTPException(403, "no conversation")
-        result = Agent(services.factory, services.brain).handle(who.session_id, body.message)
+        fallback = OfflineBrain if services.groq_key else None
+        agent = Agent(services.factory, services.brain, fallback)
+        result = agent.handle(who.session_id, body.message)
         return {
             "reply": result.reply,
             "case_id": str(result.case_id),

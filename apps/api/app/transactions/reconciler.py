@@ -13,11 +13,16 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.base import utcnow
-from app.db.models import ApprovalRequest, RefundRequest, RefundTransaction
+from app.db.models import (
+    ApprovalRequest,
+    RefundRequest,
+    RefundTransaction,
+    TransactionEvent,
+)
 from app.db.session import session_scope
 from app.domain.enums import (
     ApprovalStatus,
@@ -43,6 +48,8 @@ from app.transactions.executor import (
 
 log = logging.getLogger("opsledger")
 TS = RefundTransactionState
+# Separate from the three send attempts: how often one unsettled refund is taken up again.
+MAX_RECOVERY_ATTEMPTS = 3
 UNSETTLED = (TS.CREATED.value, TS.SUBMITTED.value, TS.UNKNOWN.value)
 
 
@@ -122,10 +129,19 @@ def _settle(
         txn = _locked(session, work)
         _event(session, txn, TransactionEventType.RECONCILE_QUERY, txn.state)
         attempts, quote_id = txn.attempt_count, txn.refund_request_id
+        session.flush()
+        recoveries = session.scalar(
+            select(func.count())
+            .select_from(TransactionEvent)
+            .where(
+                TransactionEvent.refund_transaction_id == txn.id,
+                TransactionEvent.event_type == TransactionEventType.RECONCILE_QUERY.value,
+            )
+        )
     reference = provider.find(work.key)
     if reference:
         _finalize(factory, work, reference)
-    elif attempts < MAX_ATTEMPTS:
+    elif attempts < MAX_ATTEMPTS and (recoveries or 0) <= MAX_RECOVERY_ATTEMPTS:
         try:
             _cancel_shipments(factory, provider, work)
         except ProviderUnavailable:

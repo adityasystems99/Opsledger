@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.enums import RefundMethod, RefundReason
 
+# Model planning steps in one turn, and tool calls the server will run in one turn.
+MAX_AGENT_STEPS = 4
 MAX_TOOL_CALLS = 6
 
 
