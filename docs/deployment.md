@@ -9,8 +9,11 @@
 | Database | Neon PostgreSQL with pgvector, Singapore |
 
 The browser only talks to the web address: `next.config.ts` forwards `/api`, `/healthz` and
-`/readyz` to the API, so there is no CORS to configure. Both projects are deployed with the
-Vercel CLI and are not linked to GitHub, so a push does not deploy.
+`/readyz` to the API, so there is no CORS to configure. Both projects are published with the
+Vercel CLI. A push does not deploy: the root `vercel.json` turns automatic builds off, because
+the web project is connected to GitHub without a root directory, and such a build replaces the
+site with an empty one. To publish from GitHub instead, set that project's root directory to
+`apps/web` first, then delete the file.
 
 ## Set up from nothing (Vercel and Neon)
 
