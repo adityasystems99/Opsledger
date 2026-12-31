@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -55,7 +56,13 @@ def owned_order(
         Order.account_id == principal.account_id,
         Order.order_number == order_number,
     )
-    return session.scalar(stmt.with_for_update() if lock else stmt)
+    return session.scalar(stmt.with_for_update(key_share=True) if lock else stmt)
+
+
+def lock_order(session: Session, order_id: uuid.UUID) -> Order:
+    """Every transaction that touches an order's money takes this lock first. NO KEY UPDATE,
+    so it does not block the foreign-key checks of rows that point at the order."""
+    return session.get_one(Order, order_id, with_for_update={"key_share": True})
 
 
 def order_requests(session: Session, order: Order) -> list[RefundRequest]:

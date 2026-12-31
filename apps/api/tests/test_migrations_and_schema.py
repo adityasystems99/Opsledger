@@ -27,7 +27,7 @@ REQUIRED_TABLES = {
     "policy_documents", "policy_versions", "policy_clauses", "policy_relationships",
     "policy_retrieval_metadata",
     "approval_requests", "approval_events", "security_events", "audit_events",
-    "transaction_events",
+    "transaction_events", "provider_transactions", "provider_calls",
     "conversation_sessions", "agent_traces", "agent_tool_events", "evaluation_runs",
     "evaluation_results",
 }  # fmt: skip

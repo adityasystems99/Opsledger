@@ -6,7 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, String, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import APPEND_ONLY, Base, CreatedAtMixin, UUIDPk
@@ -46,13 +54,16 @@ class SecurityEvent(CreatedAtMixin, Base):
 class AuditEvent(CreatedAtMixin, Base):
     """Append-only audit trail. ``sequence`` gives a total order.
 
-    A hash chain over these rows is added in Phase 4; until then the table is append-only
-    (trigger) but not tamper-evident.
+    A trigger links each row to the one before it in the same ``chain_key`` with SHA-256,
+    so an edited or removed row is detectable. Removing the newest rows is not, and someone
+    with owner access could rebuild the chain.
     """
 
     __tablename__ = "audit_events"
     __table_args__ = (
         CheckConstraint(check_in("actor_type", ActorType), name="actor_type_valid"),
+        # One successor per entry: the chain cannot fork.
+        UniqueConstraint("chain_key", "prev_hash"),
         APPEND_ONLY,
     )
 
@@ -69,3 +80,7 @@ class AuditEvent(CreatedAtMixin, Base):
     entity_id: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     occurred_at: Mapped[datetime]
+    # Set by the database trigger, never by the application.
+    chain_key: Mapped[str | None] = mapped_column(String(40))
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    entry_hash: Mapped[str | None] = mapped_column(String(64))

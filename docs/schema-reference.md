@@ -628,6 +628,51 @@ Checks:
 - `ck_idempotency_records_fingerprint_format`: `request_fingerprint ~ '^[0-9a-f]{64}$'`
 - `ck_idempotency_records_status_valid`: `status IN ('IN_PROGRESS', 'COMPLETED', 'FAILED')`
 
+### `provider_transactions`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | UUID | no | primary key |
+| `workspace_id` | UUID | no | references `workspaces.id` |
+| `operation` | VARCHAR(16) | no |  |
+| `idempotency_key` | VARCHAR(128) | no |  |
+| `reference` | VARCHAR(64) | no |  |
+| `amount` | NUMERIC(14, 2) | yes |  |
+| `created_at` | TIMESTAMPTZ | no |  |
+
+Unique: (idempotency_key); (reference)
+
+Checks:
+
+- `ck_provider_transactions_amount_not_nan`: `amount <> 'NaN'`
+- `ck_provider_transactions_amount_valid`: `amount IS NULL OR (amount > 0 AND amount <> 'NaN')`
+- `ck_provider_transactions_operation_valid`: `operation IN ('REFUND', 'CANCEL_SHIPMENT')`
+
+Indexes:
+
+- `ix_provider_transactions_workspace_id` on (workspace_id)
+
+### `provider_calls`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | UUID | no | primary key |
+| `workspace_id` | UUID | no | references `workspaces.id` |
+| `operation` | VARCHAR(16) | no |  |
+| `idempotency_key` | VARCHAR(128) | no |  |
+| `outcome` | VARCHAR(16) | no |  |
+| `created_at` | TIMESTAMPTZ | no |  |
+
+Checks:
+
+- `ck_provider_calls_operation_valid`: `operation IN ('REFUND', 'CANCEL_SHIPMENT')`
+- `ck_provider_calls_outcome_valid`: `outcome IN ('OK', 'HTTP_503', 'TIMEOUT')`
+
+Indexes:
+
+- `ix_provider_calls_idempotency_key` on (idempotency_key)
+- `ix_provider_calls_workspace_id` on (workspace_id)
+
 ## Complaint and evidence domain
 
 ### `complaint_cases`
@@ -1061,9 +1106,12 @@ Append-only: UPDATE and DELETE are blocked
 | `entity_id` | VARCHAR(64) | no |  |
 | `payload` | JSONB | no |  |
 | `occurred_at` | TIMESTAMPTZ | no |  |
+| `chain_key` | VARCHAR(40) | yes |  |
+| `prev_hash` | VARCHAR(64) | yes |  |
+| `entry_hash` | VARCHAR(64) | yes |  |
 | `created_at` | TIMESTAMPTZ | no |  |
 
-Unique: (sequence)
+Unique: (chain_key, prev_hash); (sequence)
 
 Checks:
 

@@ -76,7 +76,10 @@ def seed_template(
 
 # Columns that legitimately differ between two identical seeds.
 VOLATILE_COLUMNS = ("created_at", "updated_at", "entry_sequence", "indexed_at")
-UNFINGERPRINTED_TABLES = frozenset({"alembic_version", "audit_events"})
+# The seed never writes the simulator's tables; they only hold what happens afterwards.
+UNFINGERPRINTED_TABLES = frozenset(
+    {"alembic_version", "audit_events", "provider_calls", "provider_transactions"}
+)
 
 
 def database_fingerprint(session: Session) -> dict[str, str]:

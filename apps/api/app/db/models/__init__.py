@@ -38,8 +38,11 @@ from app.db.models.policy import (
     PolicyRetrievalMetadata,
     PolicyVersion,
 )
+from app.db.models.provider import ProviderCall, ProviderTransaction
 
 __all__ = [
+    "ProviderCall",
+    "ProviderTransaction",
     "AccountTier",
     "Address",
     "AgentToolEvent",

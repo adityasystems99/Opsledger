@@ -27,7 +27,8 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     ),
     "Refund and financial": (
         "payment_records", "refund_requests", "refund_items", "refund_transactions",
-        "financial_ledger_entries", "idempotency_records",
+        "financial_ledger_entries", "idempotency_records", "provider_transactions",
+        "provider_calls",
     ),
     "Complaint and evidence": (
         "complaint_cases", "complaint_messages", "damage_claims", "claim_evidence",
