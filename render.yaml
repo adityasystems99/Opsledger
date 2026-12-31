@@ -1,14 +1,31 @@
-# Render blueprint for the API. The web app is deployed separately (docs/deployment.md).
+# Render blueprint: the API and its database. The web app is deployed on Vercel
+# (docs/deployment.md).
+databases:
+  - name: opsledger-db
+    plan: free
+    postgresMajorVersion: "17"
+    databaseName: opsledger
+    user: opsledger_owner
+    ipAllowList: [] # reachable only from services in the same account
+
 services:
   - type: web
     name: opsledger-api
     runtime: docker
     plan: free
     rootDir: apps/api
+    # Creates the database roles, loads the data, then starts the API.
+    dockerCommand: /srv/.venv/bin/python -m app.bootstrap
     healthCheckPath: /healthz
     envVars:
-      - key: DATABASE_URL # the runtime role only; never the migration owner
-        sync: false
+      - key: DATABASE_OWNER_URL # used at start-up only; removed before the API runs
+        fromDatabase:
+          name: opsledger-db
+          property: connectionString
+      - key: MIGRATION_DB_PASSWORD
+        generateValue: true
+      - key: APP_DB_PASSWORD
+        generateValue: true
       - key: GROQ_API_KEY
         sync: false
       - key: SESSION_SECRET

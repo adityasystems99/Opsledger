@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "npm ci",
+  "buildCommand": "test -n \"$API_ORIGIN\" || { echo 'API_ORIGIN is not set'; exit 1; }; npm run build",
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  }
+}

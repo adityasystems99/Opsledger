@@ -1,64 +1,49 @@
 # Deployment
 
-**Status: not deployed.** Nothing has been pushed or published, and no hosted account has
-been used. These are the steps for the intended free-tier setup: Neon (PostgreSQL), Render
-(API) and Vercel (web). They have not been run against those services, so expect to adjust
-them on the first attempt.
+**Status: not deployed.** The API and database go to Render, the web app to Vercel. The free
+tiers of both are enough. These steps have not yet been run on either service.
 
-## What is needed from the project owner
+## What only the project owner can do
 
-1. A GitHub repository to push this branch to.
-2. Accounts on Neon, Render and Vercel.
-3. A Groq API key, if live language understanding is wanted.
+1. Have a Render account and a Vercel account.
+2. Have a Groq API key, if live language understanding is wanted. Without one a built-in
+   rule-based interpreter answers, and the page says so.
 
-## 1. Database (Neon)
+## 1. API and database (Render)
 
-Run as the Neon owner role in its SQL editor, with two new strong passwords:
+Open <https://render.com/deploy?repo=https://github.com/adityasystems99/Opsledger>. Render
+reads `render.yaml` from `main`. Enter `GROQ_API_KEY` when asked, then apply.
 
-```sql
-CREATE ROLE opsledger_migrator LOGIN PASSWORD '<migration password>';
-CREATE ROLE opsledger_app LOGIN PASSWORD '<app password>';
-CREATE EXTENSION IF NOT EXISTS vector;
-GRANT opsledger_migrator TO CURRENT_USER;
-ALTER SCHEMA public OWNER TO opsledger_migrator;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT CONNECT ON DATABASE neondb TO opsledger_migrator, opsledger_app;
-```
+That creates a free PostgreSQL 17 database and the API. At every start,
+`python -m app.bootstrap` creates the two database roles if they are missing, applies
+migrations, loads the policies and synthetic data, and starts the API. The API process
+receives the runtime role only; the owner connection string is removed before it starts.
 
-Then, from `apps/api` on your own machine, with both URLs set in the shell (use the direct,
-not the pooled, connection strings):
+Check that `https://<api>.onrender.com/readyz` returns `ready`.
 
-```bash
-export DATABASE_URL='postgresql://opsledger_app:<app password>@<host>/neondb?sslmode=require'
-export MIGRATION_DATABASE_URL='postgresql://opsledger_migrator:<migration password>@<host>/neondb?sslmode=require'
-uv run python -m app.cli setup
-```
-
-Repeat that command after any change that adds a migration.
-
-## 2. API (Render)
-
-Create a Blueprint from the repository; Render reads `render.yaml`. Enter `DATABASE_URL`
-(the `opsledger_app` one) and `GROQ_API_KEY` when asked. Check
-`https://<api>.onrender.com/readyz` returns `ready`.
-
-## 3. Web (Vercel)
+## 2. Web (Vercel)
 
 Import the repository with root directory `apps/web` and set the build-time variable
-`API_ORIGIN=https://<api>.onrender.com`. The browser only talks to the Vercel origin, so
-there is no CORS to configure.
+`API_ORIGIN=https://<api>.onrender.com`. Deploy a preview first. The browser only talks to
+the Vercel origin, so there is no CORS to configure.
+
+Once the project is linked to GitHub, a push to `main` deploys production on both services.
 
 ## Verify the live app
 
-Open the Vercel URL, choose *Open live platform*, start a demo, and run these presets through to the end: the kettle
-return (approve it), both chaos scenarios, one injection test and one unanswerable question.
-The reviewer view must show "6 checks pass". Only then call it deployed.
+Open the Vercel URL, choose *Open live platform*, start a demo, and run these presets through
+to the end: the kettle return (approve it), both chaos scenarios, one injection test and one
+unanswerable question. The reviewer view must show "6 checks pass". Only then call it
+deployed.
 
 ## Limits of the free setup
 
-- The API sleeps when idle; the first request can take about a minute.
+- The API sleeps after 15 minutes without traffic; the next request takes about a minute.
+- **The free Render database expires 30 days after it is created** and is deleted 14 days
+  later. To keep it longer, use another PostgreSQL with pgvector (for example Neon) and set
+  `DATABASE_OWNER_URL` to its owner connection string.
 - Run one API instance: rate limits are held in memory.
 - Every demo session creates a private copy of the data (about 400 KB). Copies expire after
   24 hours but are not purged, because the runtime role cannot delete audit history. The API
   refuses new sessions above 200 live or 800 total (`MAX_LIVE_WORKSPACES`,
-  `MAX_DEMO_WORKSPACES`); at that point rebuild the database from the operator machine.
+  `MAX_DEMO_WORKSPACES`); at that point recreate the database.

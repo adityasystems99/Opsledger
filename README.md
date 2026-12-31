@@ -120,6 +120,7 @@ HttpOnly session cookie. Interactive API docs are disabled.
 | `POSTGRES_PASSWORD`, `MIGRATION_DB_PASSWORD`, `APP_DB_PASSWORD` | Docker | database roles |
 | `DATABASE_URL` | API | runtime role |
 | `MIGRATION_DATABASE_URL` | setup only | schema owner |
+| `DATABASE_OWNER_URL` | Render only | one login used at start-up by `app.bootstrap`, which creates the two roles |
 | `TEST_DATABASE_ADMIN_URL` | tests, evaluations | creates throwaway databases |
 | `GROQ_API_KEY`, `GROQ_MODEL` | optional | live model |
 | `SESSION_SECRET`, `CAPABILITY_SECRET` | when hosted | signing keys |

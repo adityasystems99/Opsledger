@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "engines": {
-    "node": ">=24"
+    "node": "24.x"
   },
   "dependencies": {
     "gsap": "^3.15.1",
